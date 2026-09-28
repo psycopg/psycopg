@@ -6,11 +6,18 @@ import pytest
 from psycopg import DataError, pq, sql
 from psycopg.adapt import PyFormat
 
+try:
+    from psycopg.types.datetime import register_infinity_adapters
+except ImportError:
+    # Allow importing the test suite for pool tests with older psycopg versions
+    pass
+
 crdb_skip_datestyle = pytest.mark.crdb("skip", reason="set datestyle/intervalstyle")
 crdb_skip_negative_interval = pytest.mark.crdb("skip", reason="negative interval")
 crdb_skip_invalid_tz = pytest.mark.crdb(
     "skip", reason="crdb doesn't allow invalid timezones"
 )
+crdb_skip_infinity = pytest.mark.crdb("skip", reason="no infinity dates")
 
 datestyles_in = [
     pytest.param(datestyle, marks=crdb_skip_datestyle)
@@ -157,6 +164,124 @@ class TestDate:
         assert rec == ("2020-12-31", "infinity")
         rec = cur.execute("select '2020-12-31'::date, 'infinity'::date").fetchone()
         assert rec == (date(2020, 12, 31), date(9999, 12, 31))
+
+
+def _infinity_values(
+    pytype: str,
+) -> tuple[dt.date, dt.date] | tuple[dt.datetime, dt.datetime]:
+    """Return the Python values mapped to infinity for the given type."""
+    if pytype == "date":
+        return (dt.date.max, dt.date.min)
+    elif pytype == "timestamp":
+        return (dt.datetime.max, dt.datetime.min)
+    else:
+        utc = dt.timezone.utc
+        return (
+            dt.datetime.max.replace(tzinfo=utc),
+            dt.datetime.min.replace(tzinfo=utc),
+        )
+
+
+@crdb_skip_infinity
+class TestInfinityAdapters:
+    @pytest.mark.parametrize("pytype", ["date", "timestamp", "timestamptz"])
+    @pytest.mark.parametrize("fmt_in", PyFormat)
+    def test_dump_infinity(self, conn, pytype, fmt_in):
+        cur = conn.cursor()
+        register_infinity_adapters(cur)
+        vals = _infinity_values(pytype)
+        rec = cur.execute(
+            f"select %{fmt_in.value}::text, %{fmt_in.value}::text", vals
+        ).fetchone()
+        assert rec == ("infinity", "-infinity")
+
+    @pytest.mark.parametrize("pytype", ["date", "timestamp", "timestamptz"])
+    @pytest.mark.parametrize("fmt_out", pq.Format)
+    def test_load_infinity(self, conn, pytype, fmt_out):
+        cur = conn.cursor(binary=fmt_out)
+        register_infinity_adapters(cur)
+        rec = cur.execute(
+            f"select 'infinity'::{pytype}, '-infinity'::{pytype}"
+        ).fetchone()
+        assert rec == _infinity_values(pytype)
+
+    @pytest.mark.parametrize("pytype", ["date", "timestamp", "timestamptz"])
+    @pytest.mark.parametrize("fmt_out", pq.Format)
+    def test_load_out_of_range_raises(self, conn, pytype, fmt_out):
+        # Finite values out of the Python range are not flattened to max/min:
+        # they would be indistinguishable from infinity when dumped back.
+        cur = conn.cursor(binary=fmt_out)
+        register_infinity_adapters(cur)
+        with pytest.raises(DataError, match="too large"):
+            cur.execute(f"select '12000-01-01'::{pytype}").fetchone()
+
+    @pytest.mark.parametrize(
+        "tzname", ["Europe/Rome", "America/New_York", "Asia/Kolkata"]
+    )
+    @pytest.mark.parametrize("fmt_in", PyFormat)
+    def test_dump_timestamptz_infinity_timezone(self, conn, tzname, fmt_in):
+        # Aware datetimes are compared by wall time: datetime.max and
+        # datetime.min in any timezone are dumped as infinity.
+        tz = ZoneInfo(tzname)
+        cur = conn.cursor()
+        register_infinity_adapters(cur)
+        rec = cur.execute(
+            f"select %{fmt_in.value}::text, %{fmt_in.value}::text",
+            (
+                dt.datetime.max.replace(tzinfo=tz),
+                dt.datetime.min.replace(tzinfo=tz),
+            ),
+        ).fetchone()
+        assert rec == ("infinity", "-infinity")
+
+    @pytest.mark.parametrize("fmt_out", pq.Format)
+    def test_register_infinity_adapters_global_load(
+        self, conn_cls, dsn, global_adapters, fmt_out
+    ):
+        # Registering without a context targets the global adapters: check
+        # that a connection created afterwards uses the new adapters.
+        register_infinity_adapters()
+        with conn_cls.connect(dsn) as conn:
+            cur = conn.cursor(binary=fmt_out)
+            rec = cur.execute("""
+                select 'infinity'::date, '-infinity'::date,
+                    'infinity'::timestamp, '-infinity'::timestamp,
+                    'infinity'::timestamptz, '-infinity'::timestamptz
+                """).fetchone()
+            assert rec == (
+                dt.date.max,
+                dt.date.min,
+                dt.datetime.max,
+                dt.datetime.min,
+                dt.datetime.max.replace(tzinfo=dt.timezone.utc),
+                dt.datetime.min.replace(tzinfo=dt.timezone.utc),
+            )
+
+    @pytest.mark.parametrize("fmt_in", PyFormat)
+    def test_register_infinity_adapters_global_dump(
+        self, conn_cls, dsn, global_adapters, fmt_in
+    ):
+        # Registering without a context targets the global adapters: check
+        # that a connection created afterwards uses the new adapters.
+        register_infinity_adapters()
+        with conn_cls.connect(dsn) as conn:
+            cur = conn.cursor()
+            rec = cur.execute(
+                f"""
+                select %{fmt_in.value}::text, %{fmt_in.value}::text,
+                    %{fmt_in.value}::text, %{fmt_in.value}::text,
+                    %{fmt_in.value}::text, %{fmt_in.value}::text
+                """,
+                (
+                    dt.date.max,
+                    dt.date.min,
+                    dt.datetime.max,
+                    dt.datetime.min,
+                    dt.datetime.max.replace(tzinfo=dt.timezone.utc),
+                    dt.datetime.min.replace(tzinfo=dt.timezone.utc),
+                ),
+            ).fetchone()
+            assert rec == ("infinity", "-infinity") * 3
 
 
 class TestDatetime:

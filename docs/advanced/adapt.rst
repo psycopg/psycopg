@@ -329,3 +329,8 @@ cursor):
     # ('2020-12-31', 'infinity')
     cur.execute("SELECT '2020-12-31'::date, 'infinity'::date").fetchone()
     # (datetime.date(2020, 12, 31), datetime.date(9999, 12, 31))
+
+.. seealso::
+
+    The `~psycopg.types.datetime.register_infinity_adapters()` function
+    provides a ready-made version of this mapping for dates and timestamps.

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, cast
 from datetime import date, datetime, time, timedelta, timezone
 from collections.abc import Callable
 
-from .. import _oids
+from .. import _oids, postgres
 from ..pq import Format
 from .._tz import get_tzinfo
 from ..abc import AdaptContext, DumperKey
@@ -741,3 +741,266 @@ def register_default_adapters(context: AdaptContext) -> None:
     adapters.register_loader("timestamptz", TimestamptzBinaryLoader)
     adapters.register_loader("interval", IntervalLoader)
     adapters.register_loader("interval", IntervalBinaryLoader)
+
+
+# The reserved values PostgreSQL uses for infinite dates and timestamps.
+# Text format uses the "infinity" and "-infinity" strings, binary format
+# uses the extreme int4 (days, for dates) and int8 (microseconds, for
+# timestamps) values. See
+# https://www.postgresql.org/docs/current/datatype-datetime.html
+
+_pg_date_inf_days = 2**31 - 1
+_pg_date_neg_inf_days = -(2**31)
+_pg_ts_inf_micros = 2**63 - 1
+_pg_ts_neg_inf_micros = -(2**63)
+
+
+def _wallclock(obj: datetime) -> datetime:
+    # Compare aware datetimes by their wall time: there is no aware
+    # `datetime.max` (attaching a tzinfo to it may overflow), so a timestamp
+    # reading 9999-12-31 23:59:59.999999 in any timezone maps to infinity.
+    return obj.replace(tzinfo=None) if obj.tzinfo is not None else obj
+
+
+class InfinityDateDumper(DateDumper):
+    """Dump `date.max` and `date.min` as :sql:`infinity` and :sql:`-infinity`."""
+
+    def dump(self, obj: date) -> Buffer | None:
+        if obj == date.max:
+            return b"infinity"
+        elif obj == date.min:
+            return b"-infinity"
+        else:
+            return super().dump(obj)
+
+
+class InfinityDateBinaryDumper(DateBinaryDumper):
+    """
+    Dump `date.max` and `date.min` as binary :sql:`infinity` and
+    :sql:`-infinity`.
+    """
+
+    def dump(self, obj: date) -> Buffer | None:
+        if obj == date.max:
+            return pack_int4(_pg_date_inf_days)
+        elif obj == date.min:
+            return pack_int4(_pg_date_neg_inf_days)
+        else:
+            return super().dump(obj)
+
+
+class InfinityDatetimeDumper(DatetimeDumper):
+    """Dump an aware max or min `datetime` as :sql:`infinity` or :sql:`-infinity`."""
+
+    def dump(self, obj: datetime) -> Buffer | None:
+        wall = _wallclock(obj)
+        if wall == datetime.max:
+            return b"infinity"
+        elif wall == datetime.min:
+            return b"-infinity"
+        else:
+            return super().dump(obj)
+
+    def upgrade(self, obj: datetime, format: PyFormat) -> Dumper:
+        if obj.tzinfo:
+            return self
+        else:
+            return InfinityDatetimeNoTzDumper(self.cls)
+
+
+class InfinityDatetimeBinaryDumper(DatetimeBinaryDumper):
+    """
+    Dump an aware max or min `datetime` as binary :sql:`infinity` or
+    :sql:`-infinity`.
+    """
+
+    def dump(self, obj: datetime) -> Buffer | None:
+        wall = _wallclock(obj)
+        if wall == datetime.max:
+            return pack_int8(_pg_ts_inf_micros)
+        elif wall == datetime.min:
+            return pack_int8(_pg_ts_neg_inf_micros)
+        else:
+            return super().dump(obj)
+
+    def upgrade(self, obj: datetime, format: PyFormat) -> Dumper:
+        if obj.tzinfo:
+            return self
+        else:
+            return InfinityDatetimeNoTzBinaryDumper(self.cls)
+
+
+class InfinityDatetimeNoTzDumper(DatetimeNoTzDumper):
+    """Dump a naive max or min `datetime` as :sql:`infinity` or :sql:`-infinity`."""
+
+    def dump(self, obj: datetime) -> Buffer | None:
+        if obj == datetime.max:
+            return b"infinity"
+        elif obj == datetime.min:
+            return b"-infinity"
+        else:
+            return super().dump(obj)
+
+
+class InfinityDatetimeNoTzBinaryDumper(DatetimeNoTzBinaryDumper):
+    """
+    Dump a naive max or min `datetime` as binary :sql:`infinity` or
+    :sql:`-infinity`.
+    """
+
+    def dump(self, obj: datetime) -> Buffer | None:
+        if obj == datetime.max:
+            return pack_int8(_pg_ts_inf_micros)
+        elif obj == datetime.min:
+            return pack_int8(_pg_ts_neg_inf_micros)
+        else:
+            return super().dump(obj)
+
+
+class InfinityDateLoader(DateLoader):
+    """Load :sql:`infinity` and :sql:`-infinity` as `date.max` and `date.min`."""
+
+    def load(self, data: Buffer) -> date:
+        raw = bytes(data)
+        if raw == b"infinity":
+            return date.max
+        elif raw == b"-infinity":
+            return date.min
+        else:
+            return super().load(data)
+
+
+class InfinityDateBinaryLoader(DateBinaryLoader):
+    """
+    Load binary :sql:`infinity` and :sql:`-infinity` as `date.max` and
+    `date.min`.
+    """
+
+    def load(self, data: Buffer) -> date:
+        (days,) = unpack_int4(data)
+        if days == _pg_date_inf_days:
+            return date.max
+        elif days == _pg_date_neg_inf_days:
+            return date.min
+        else:
+            return super().load(data)
+
+
+class InfinityTimestampLoader(TimestampLoader):
+    """
+    Load :sql:`infinity` and :sql:`-infinity` as `datetime.max` and
+    `datetime.min`.
+    """
+
+    def load(self, data: Buffer) -> datetime:
+        raw = bytes(data)
+        if raw == b"infinity":
+            return datetime.max
+        elif raw == b"-infinity":
+            return datetime.min
+        else:
+            return super().load(data)
+
+
+class InfinityTimestampBinaryLoader(TimestampBinaryLoader):
+    """
+    Load binary :sql:`infinity` and :sql:`-infinity` as `datetime.max` and
+    `datetime.min`.
+    """
+
+    def load(self, data: Buffer) -> datetime:
+        (micros,) = unpack_int8(data)
+        if micros == _pg_ts_inf_micros:
+            return datetime.max
+        elif micros == _pg_ts_neg_inf_micros:
+            return datetime.min
+        else:
+            return super().load(data)
+
+
+class InfinityTimestamptzLoader(TimestamptzLoader):
+    """
+    Load :sql:`infinity` and :sql:`-infinity` with timezone as `datetime.max`
+    and `datetime.min` in UTC.
+
+    An infinite timestamp has no timezone, so it is returned with a fixed UTC
+    offset instead of the connection timezone.
+    """
+
+    def load(self, data: Buffer) -> datetime:
+        raw = bytes(data)
+        if raw == b"infinity":
+            return datetime.max.replace(tzinfo=utc)
+        elif raw == b"-infinity":
+            return datetime.min.replace(tzinfo=utc)
+        else:
+            return super().load(data)
+
+
+class InfinityTimestamptzBinaryLoader(TimestamptzBinaryLoader):
+    """
+    Load binary :sql:`infinity` and :sql:`-infinity` with timezone as
+    `datetime.max` and `datetime.min` in UTC.
+
+    See `InfinityTimestamptzLoader` for the choice of timezone.
+    """
+
+    def load(self, data: Buffer) -> datetime:
+        (micros,) = unpack_int8(data)
+        if micros == _pg_ts_inf_micros:
+            return datetime.max.replace(tzinfo=utc)
+        elif micros == _pg_ts_neg_inf_micros:
+            return datetime.min.replace(tzinfo=utc)
+        else:
+            return super().load(data)
+
+
+def register_infinity_adapters(context: AdaptContext | None = None) -> None:
+    """
+    Map Python's `datetime.date.min`, `datetime.date.max`,
+    `datetime.datetime.min`, and `datetime.datetime.max` to PostgreSQL
+    infinities.
+
+    Register adapters converting :sql:`infinity` and :sql:`-infinity` dates
+    and timestamps to `datetime.date.max`, `datetime.date.min`,
+    `datetime.datetime.max`, and `datetime.datetime.min`, and back. Timestamps
+    with timezone load as UTC datetimes, as an infinite timestamp has no
+    timezone.
+
+    The registration is opt-in only: the default adapters keep raising
+    `~psycopg.DataError` on infinite values. Call it on a connection, a
+    cursor, or without arguments to affect the whole program::
+
+        from psycopg.types.datetime import register_infinity_adapters
+
+        register_infinity_adapters(conn)
+
+    Note that, after registration, `datetime.date.min`, `datetime.date.max`,
+    `datetime.datetime.min`, and `datetime.datetime.max` cannot be used to
+    represent finite values anymore, as they are dumped as infinity. Finite
+    values which are valid in PostgreSQL but out of the Python range, such as
+    the date 12000-01-01, are not flattened to `datetime.date.max` or
+    `datetime.datetime.max`: loading them keeps raising `~psycopg.DataError`,
+    to avoid changing their value silently on a round trip.
+
+    :param context: The context where to register the adapters. If `!None`,
+        register them globally.
+    """
+    adapters = context.adapters if context else postgres.adapters
+
+    adapters.register_dumper(date, InfinityDateDumper)
+    adapters.register_dumper(date, InfinityDateBinaryDumper)
+
+    # Mirror `register_default_adapters` order: naive timestamp dumpers first,
+    # then the aware ones, so the tzinfo-based upgrade keeps working.
+    adapters.register_dumper(datetime, InfinityDatetimeNoTzDumper)
+    adapters.register_dumper(datetime, InfinityDatetimeNoTzBinaryDumper)
+    adapters.register_dumper(datetime, InfinityDatetimeDumper)
+    adapters.register_dumper(datetime, InfinityDatetimeBinaryDumper)
+
+    adapters.register_loader("date", InfinityDateLoader)
+    adapters.register_loader("date", InfinityDateBinaryLoader)
+    adapters.register_loader("timestamp", InfinityTimestampLoader)
+    adapters.register_loader("timestamp", InfinityTimestampBinaryLoader)
+    adapters.register_loader("timestamptz", InfinityTimestamptzLoader)
+    adapters.register_loader("timestamptz", InfinityTimestamptzBinaryLoader)
