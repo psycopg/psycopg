@@ -1103,8 +1103,9 @@ def test_copy_concurrency(conn):
             wrote_second.set()
             can_proceed.wait()
 
-        # Copy context exited, lock should now be released
-        execution_log.append("exited_copy")
+            # Record completion while the connection lock is still held.
+            # A worker may run as soon as the context manager releases it.
+            execution_log.append("copy_body_done")
 
     def worker_task():
         """
@@ -1150,12 +1151,12 @@ def test_copy_concurrency(conn):
     rows = cur.fetchall()
     assert rows == [(1, "first"), (2, "second")]
 
-    # Verify that all workers completed AFTER copy exited
+    # Verify that all workers completed after the COPY body.
     assert execution_log == [
         "entered_copy",
         "wrote_row_1",
         "wrote_row_2",
-        "exited_copy",
+        "copy_body_done",
         "worker_completed",
         "worker_completed",
         "worker_completed",
