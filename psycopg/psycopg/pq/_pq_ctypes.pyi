@@ -103,6 +103,34 @@ def PQsetNoticeReceiver(
     arg1: PGconn_struct, arg2: Callable[[Any], PGresult_struct], arg3: Any
 ) -> Callable[[Any], PGresult_struct]: ...
 
+class PGpromptOAuthDevice_struct:
+    verification_uri: bytes
+    user_code: bytes
+    verification_uri_complete: bytes | None
+    expires_in: int
+
+class PGoauthBearerRequest_struct:
+    openid_configuration: bytes | None
+    scope: bytes | None
+    async_: Any
+    cleanup: Any
+    token: bytes | None
+    user: int | None
+
+class PGoauthBearerRequestV2_struct:
+    v1: PGoauthBearerRequest_struct
+    issuer: bytes | None
+    error: bytes | None
+
+PQ_SOCKTYPE: type[c_int]
+PQoauthAsync: Any
+PQoauthCleanup: Any
+PQauthDataHook_type: Any
+
+def PQsetAuthDataHook(arg1: Any) -> None: ...
+def PQgetAuthDataHook() -> int | None: ...
+def PQdefaultAuthDataHook(arg1: int, arg2: int | None, arg3: int | None) -> int: ...
+
 # TODO: Ignoring type as getting an error on mypy/ctypes:
 # Type argument "psycopg.pq._pq_ctypes.PGnotify_struct" of "pointer" must be
 # a subtype of "ctypes._CData"

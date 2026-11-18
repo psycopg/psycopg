@@ -7,11 +7,14 @@ discovery and to send a bearer token, without OAuth infrastructure.
 
 from __future__ import annotations
 
+import sys
 import json
+import ctypes
 import socket
 import struct
 import logging
 import threading
+from typing import Any
 from dataclasses import dataclass, field
 from collections.abc import Callable, Iterator
 
@@ -232,3 +235,55 @@ def oauth_server() -> Iterator[FakeOAuthServer]:
         yield server
     finally:
         server.stop()
+
+
+def live_auth_requests() -> int:
+    """The number of requests held by the libpq, waiting for their cleanup."""
+    from psycopg import pq
+
+    return sys.modules[pq.PGconn.__module__]._live_auth_requests()  # type: ignore
+
+
+@pytest.fixture
+def auth_data_hook() -> Iterator[None]:
+    """Remove the authentication data hook at the end of the test."""
+    from psycopg import pq
+
+    yield
+    pq.set_auth_data_hook(None)
+    assert live_auth_requests() == 0
+
+
+@pytest.fixture
+def prev_c_hook(libpq: Any, auth_data_hook: None) -> Iterator[list[int]]:
+    """Install a C hook before Psycopg's one, recording the requests received.
+
+    The hook returns 0 (not handled), so the libpq continues with its flow.
+    """
+    from psycopg import pq
+
+    hook_type = ctypes.CFUNCTYPE(
+        ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p
+    )
+    libpq.PQsetAuthDataHook.argtypes = [ctypes.c_void_p]
+    libpq.PQsetAuthDataHook.restype = None
+    libpq.PQdefaultAuthDataHook.restype = ctypes.c_int
+
+    received: list[int] = []
+
+    @hook_type  # type: ignore[untyped-decorator]
+    def c_hook(type_: int, conn: int, data: int) -> int:
+        received.append(type_)
+        return 0
+
+    # Install our hook in place of the trampoline: setting a Psycopg hook
+    # finds it and calls it for the requests not handled.
+    libpq.PQsetAuthDataHook(ctypes.cast(c_hook, ctypes.c_void_p))
+    pq.set_auth_data_hook(None)
+    try:
+        yield received
+    finally:
+        # Replace our hook with the default one, before it's deallocated.
+        default = ctypes.cast(libpq.PQdefaultAuthDataHook, ctypes.c_void_p)
+        libpq.PQsetAuthDataHook(default)
+        pq.set_auth_data_hook(None)

@@ -53,17 +53,25 @@ cdef class PGconn:
 
         libpq.PQsetNoticeReceiver(
             ptr, <libpq.PQnoticeReceiver>notice_receiver, <void *>rv)
+        _register_pgconn(rv)
         return rv
 
     def __cinit__(self):
         self._pgconn_ptr = NULL
         self._procpid = getpid()
 
-    def __dealloc__(self):
+    def __del__(self):
         # Close the connection only if it was created in this process,
         # not if this object is being GC'd after fork.
         if self._procpid == getpid():
             self.finish()
+
+    def __dealloc__(self):
+        # Normally already closed by __del__. Here the object can't be
+        # referenced anymore: don't let the callbacks see it.
+        if self._pgconn_ptr is not NULL and self._procpid == getpid():
+            _finish_pgconn(self, self._pgconn_ptr, True)
+            self._pgconn_ptr = NULL
 
     def __repr__(self) -> str:
         cls = f"{self.__class__.__module__}.{self.__class__.__qualname__}"
@@ -100,7 +108,7 @@ cdef class PGconn:
         # Python (e.g. the cleanup of an OAuth request): the object must
         # already look closed then.
         if pgconn_ptr is not NULL:
-            libpq.PQfinish(pgconn_ptr)
+            _finish_pgconn(self, pgconn_ptr, False)
 
     @property
     def pgconn_ptr(self) -> int | None:
