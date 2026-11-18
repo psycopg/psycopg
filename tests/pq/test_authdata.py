@@ -1,15 +1,21 @@
 from __future__ import annotations
 
+import gc
+import socket
 import logging
+import weakref
+import threading
 from select import select
 from typing import Any
+from collections.abc import Iterator
 
 import pytest
 
 import psycopg
+import psycopg.generators
 from psycopg import pq
 
-from ..fix_oauth import FakeOAuthServer
+from ..fix_oauth import FakeOAuthServer, live_auth_requests
 
 pytestmark = [
     pytest.mark.libpq(">= 18"),
@@ -166,6 +172,26 @@ def test_connect_start(oauth_server: FakeOAuthServer, auth_data_hook: None) -> N
     assert pgconn.status == pq.ConnStatus.OK
     assert pgconns == [pgconn]
     assert oauth_server.tokens == ["my-token"]
+    pgconn.finish()
+
+
+def test_reset_start(oauth_server: FakeOAuthServer, auth_data_hook: None) -> None:
+    pgconns = []
+
+    def hook(request: pq.AuthDataRequest, pgconn: pq.abc.PGconn) -> bool:
+        assert isinstance(request, pq.OAuthBearerRequest)
+        pgconns.append(pgconn)
+        request.token = f"token-{len(pgconns)}"
+        return True
+
+    pq.set_auth_data_hook(hook)
+    pgconn = pq.PGconn.connect_start(oauth_server.conninfo.encode())
+    wait_connect(pgconn)
+    pgconn.reset_start()
+    wait_connect(pgconn, "reset_poll")
+    assert pgconn.status == pq.ConnStatus.OK
+    assert pgconns == [pgconn, pgconn]
+    assert oauth_server.tokens == ["token-1", "token-2"]
     pgconn.finish()
 
 
@@ -337,15 +363,248 @@ def test_token_refused(oauth_server: FakeOAuthServer, auth_data_hook: None) -> N
     assert oauth_server.tokens == ["bad-token"]
 
 
+class AsyncFlow:
+    """An async token flow: the token arrives when `ready()` is called."""
+
+    def __init__(self, token: str = "async-token"):
+        self.token = token
+        self.rsock, self.wsock = socket.socketpair()
+        self.rsock.setblocking(False)
+        self.polls: list[pq.abc.PGconn] = []
+        self.cleanups: list[pq.abc.PGconn] = []
+        self.status = pq.PollingStatus.OK
+
+    def close(self) -> None:
+        self.rsock.close()
+        self.wsock.close()
+
+    def ready(self, status: pq.PollingStatus = pq.PollingStatus.OK) -> None:
+        self.status = status
+        self.wsock.send(b"x")
+
+    def ready_later(self, delay: float = 0.1) -> None:
+        threading.Timer(delay, self.ready).start()
+
+    def hook(self, request: pq.AuthDataRequest, pgconn: pq.abc.PGconn) -> bool:
+        assert isinstance(request, pq.OAuthBearerRequest)
+
+        def poll(pgconn: pq.abc.PGconn) -> pq.PollingStatus:
+            self.polls.append(pgconn)
+            try:
+                self.rsock.recv(1)
+            except BlockingIOError:
+                request.altsock = self.rsock.fileno()
+                return pq.PollingStatus.READING
+            if self.status == pq.PollingStatus.OK:
+                request.token = self.token
+            return self.status
+
+        def cleanup(pgconn: pq.abc.PGconn) -> None:
+            self.cleanups.append(pgconn)
+
+        request.set_async(poll, cleanup)
+        return True
+
+
+@pytest.fixture
+def flow(auth_data_hook: None) -> Iterator[AsyncFlow]:
+    flow = AsyncFlow()
+    pq.set_auth_data_hook(flow.hook)
+    try:
+        yield flow
+    finally:
+        flow.close()
+
+
+def test_async(oauth_server: FakeOAuthServer, flow: AsyncFlow) -> None:
+    flow.ready_later()
+    pgconn = pq.PGconn.connect_start(oauth_server.conninfo.encode())
+    wait_connect(pgconn)
+    assert pgconn.status == pq.ConnStatus.OK
+    assert oauth_server.tokens == ["async-token"]
+    assert len(flow.polls) >= 2
+    assert all(p is pgconn for p in flow.polls)
+    assert flow.cleanups == [pgconn]
+    pgconn.finish()
+    assert flow.cleanups == [pgconn]
+
+
+def test_async_connect(oauth_server: FakeOAuthServer, flow: AsyncFlow) -> None:
+    flow.ready_later()
+    with psycopg.connect(oauth_server.conninfo) as conn:
+        assert flow.cleanups == [conn.pgconn]
+    assert oauth_server.tokens == ["async-token"]
+
+
+def test_async_ready_at_once(oauth_server: FakeOAuthServer, flow: AsyncFlow) -> None:
+    flow.ready()
+    psycopg.connect(oauth_server.conninfo).close()
+    assert len(flow.polls) == 1
+    assert len(flow.cleanups) == 1
+    assert oauth_server.tokens == ["async-token"]
+
+
+@pytest.mark.parametrize("status", [pq.PollingStatus.FAILED, pq.PollingStatus.ACTIVE])
+def test_async_failed(
+    oauth_server: FakeOAuthServer, flow: AsyncFlow, status: pq.PollingStatus
+) -> None:
+    flow.ready(status)
+    with pytest.raises(psycopg.OperationalError):
+        psycopg.connect(oauth_server.conninfo)
+    assert len(flow.cleanups) == 1
+    assert not oauth_server.tokens
+
+
+def test_async_no_altsock(oauth_server: FakeOAuthServer, auth_data_hook: None) -> None:
+    cleanups: list[pq.abc.PGconn] = []
+
+    def hook(request: pq.AuthDataRequest, pgconn: pq.abc.PGconn) -> bool:
+        assert isinstance(request, pq.OAuthBearerRequest)
+        request.set_async(lambda pgconn: pq.PollingStatus.READING, cleanups.append)
+        return True
+
+    pq.set_auth_data_hook(hook)
+    with pytest.raises(psycopg.OperationalError):
+        psycopg.connect(oauth_server.conninfo)
+    assert len(cleanups) == 1
+
+
+@pytest.mark.parametrize("exc", [ZeroDivisionError, MyBaseException])
+def test_async_poll_error(
+    oauth_server: FakeOAuthServer,
+    auth_data_hook: None,
+    caplog: pytest.LogCaptureFixture,
+    exc: type[BaseException],
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    cleanups: list[pq.abc.PGconn] = []
+
+    def hook(request: pq.AuthDataRequest, pgconn: pq.abc.PGconn) -> bool:
+        assert isinstance(request, pq.OAuthBearerRequest)
+
+        def poll(pgconn: pq.abc.PGconn) -> pq.PollingStatus:
+            if isinstance(request, pq.OAuthBearerRequestV2):
+                request.error = "poll failed"
+            raise exc("poll exception")
+
+        request.set_async(poll, cleanups.append)
+        return True
+
+    pq.set_auth_data_hook(hook)
+    with pytest.raises(psycopg.OperationalError) as ex:
+        psycopg.connect(oauth_server.conninfo)
+    if pq.version() >= 190000:
+        assert "poll failed" in str(ex.value)
+    assert "poll exception" not in str(ex.value)
+    assert not [r for r in caplog.records if "poll exception" in r.getMessage()]
+    assert len(cleanups) == 1
+
+
+def test_async_cleanup_error(
+    oauth_server: FakeOAuthServer, auth_data_hook: None
+) -> None:
+    def hook(request: pq.AuthDataRequest, pgconn: pq.abc.PGconn) -> bool:
+        assert isinstance(request, pq.OAuthBearerRequest)
+
+        def poll(pgconn: pq.abc.PGconn) -> pq.PollingStatus:
+            request.token = "my-token"
+            return pq.PollingStatus.OK
+
+        def cleanup(pgconn: pq.abc.PGconn) -> None:
+            raise ZeroDivisionError("cleanup failed")
+
+        request.set_async(poll, cleanup)
+        return True
+
+    pq.set_auth_data_hook(hook)
+    psycopg.connect(oauth_server.conninfo).close()
+    assert oauth_server.tokens == ["my-token"]
+
+
+def start_async(oauth_server: FakeOAuthServer, flow: AsyncFlow) -> pq.abc.PGconn:
+    """Start a connection and return it waiting for the token."""
+    pgconn = pq.PGconn.connect_start(oauth_server.conninfo.encode())
+    while not flow.polls:
+        rv = pgconn.connect_poll()
+        assert rv != pq.PollingStatus.FAILED, pgconn.get_error_message()
+        assert rv != pq.PollingStatus.OK
+        select([pgconn.socket], [pgconn.socket], [], 10)
+    assert not flow.cleanups
+    assert live_auth_requests() == 1
+    return pgconn
+
+
+def test_async_abandoned_finish(oauth_server: FakeOAuthServer, flow: AsyncFlow) -> None:
+    pgconn = start_async(oauth_server, flow)
+    pgconn.finish()
+    assert flow.cleanups == [pgconn]
+    assert live_auth_requests() == 0
+    assert not oauth_server.tokens
+
+
+def test_async_abandoned_del(oauth_server: FakeOAuthServer, flow: AsyncFlow) -> None:
+    pgconn = start_async(oauth_server, flow)
+    pgconn_id = id(pgconn)
+    flow.polls.clear()
+    del pgconn
+    assert [id(p) for p in flow.cleanups] == [pgconn_id]
+    assert live_auth_requests() == 0
+    # The object received in the cleanup is still usable, but closed.
+    assert flow.cleanups[0].status == pq.ConnStatus.BAD
+    flow.cleanups.clear()
+
+
+def test_async_abandoned_gc(oauth_server: FakeOAuthServer, flow: AsyncFlow) -> None:
+    pgconn = start_async(oauth_server, flow)
+    flow.polls.clear()
+    cycle: list[Any] = [pgconn]
+    cycle.append(cycle)
+    del pgconn, cycle
+    gc.collect()
+    assert len(flow.cleanups) == 1
+    assert live_auth_requests() == 0
+    assert flow.cleanups[0].status == pq.ConnStatus.BAD
+    flow.cleanups.clear()
+    gc.collect()
+
+
+def test_async_abandoned_generator(
+    oauth_server: FakeOAuthServer, flow: AsyncFlow
+) -> None:
+    gen = psycopg.generators.connect(oauth_server.conninfo)
+    try:
+        while not flow.polls:
+            fileno, wait = next(gen)
+            select([fileno], [fileno], [], 10)
+            gen.send(True)
+        assert not flow.cleanups
+    finally:
+        gen.close()
+    assert len(flow.cleanups) == 1
+    assert live_auth_requests() == 0
+
+
+def test_async_request_not_kept(oauth_server: FakeOAuthServer, flow: AsyncFlow) -> None:
+    # The libpq doesn't keep the PGconn alive through the request.
+    pgconn = start_async(oauth_server, flow)
+    wr = weakref.ref(pgconn)
+    flow.polls.clear()
+    del pgconn
+    flow.cleanups.clear()
+    gc.collect()
+    assert wr() is None
+
+
 @pytest.mark.libpq("< 18")
 def test_not_supported() -> None:
     with pytest.raises(psycopg.NotSupportedError):
         pq.set_auth_data_hook(lambda request, pgconn: False)
 
 
-def wait_connect(pgconn: pq.abc.PGconn) -> None:
+def wait_connect(pgconn: pq.abc.PGconn, method: str = "connect_poll") -> None:
+    poll = getattr(pgconn, method)
     while True:
-        if (rv := pgconn.connect_poll()) == pq.PollingStatus.OK:
+        if (rv := poll()) == pq.PollingStatus.OK:
             return
         elif rv == pq.PollingStatus.READING:
             select([pgconn.socket], [], [], 10)
