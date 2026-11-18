@@ -9,6 +9,7 @@ from libc.stdlib cimport free
 from libc.string cimport strdup
 
 import os
+import threading
 from weakref import ref
 
 from psycopg.pq import _auth
@@ -29,6 +30,11 @@ cdef Py_ssize_t _live_requests = 0
 
 # The hook found installed in the libpq when we installed ours.
 cdef libpq.PQauthDataHook_type _prev_hook = NULL
+
+# The blocking connect() running in the thread, if any, as [PGconn]: the
+# object is created by the auth data hook if called, before PQconnectdb()
+# returns the pointer.
+_blocking = threading.local()
 
 
 cdef void _register_pgconn(PGconn pgconn):
@@ -64,7 +70,17 @@ cdef object _lookup_pgconn(libpq.PGconn *pgconn_ptr):
     if wr is not None:
         if (pgconn := wr()) is not None:
             return pgconn
-    return _closing.get(key)
+    if (pgconn := _closing.get(key)) is not None:
+        return pgconn
+
+    # A connection made by a blocking connect(): create the object it will
+    # return.
+    pending = getattr(_blocking, "pending", None)
+    if pending and pending[0] is None:
+        pending[0] = pgconn = PGconn._from_ptr(pgconn_ptr)
+        return pgconn
+
+    return None
 
 
 def _install_auth_data_hook() -> None:

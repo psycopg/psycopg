@@ -81,11 +81,22 @@ cdef class PGconn:
     @classmethod
     def connect(cls, const char *conninfo) -> PGconn:
         cdef libpq.PGconn* pgconn
-        with nogil:
-            pgconn = libpq.PQconnectdb(conninfo)
+        cdef PGconn rv
+
+        prev_pending = getattr(_blocking, "pending", None)
+        _blocking.pending = pending = [None]
+        try:
+            with nogil:
+                pgconn = libpq.PQconnectdb(conninfo)
+        finally:
+            _blocking.pending = prev_pending
+
         if not pgconn:
             raise MemoryError("couldn't allocate PGconn")
-
+        if pending[0] is not None:
+            rv = pending[0]
+            if rv._pgconn_ptr == pgconn:
+                return rv
         return PGconn._from_ptr(pgconn)
 
     @classmethod
