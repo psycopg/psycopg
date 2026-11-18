@@ -302,6 +302,13 @@ than the one loaded (see `version()`).
     .. rubric:: Building results
 
     .. automethod:: set_attributes
+    .. automethod:: set_value
+
+        .. versionadded:: 3.4
+
+    .. automethod:: copy
+
+        .. versionadded:: 3.4
 
 
 .. autoclass:: Conninfo
@@ -535,3 +542,10 @@ Enumerations
     .. seealso:: The `PGauthData`__ libpq enum.
 
         .. __: https://www.postgresql.org/docs/current/libpq-oauth.html#LIBPQ-OAUTH-AUTHDATA-HOOKS-TYPES
+
+.. autoclass:: CopyResultFlag
+    :members:
+
+    .. versionadded:: 3.4
+
+    .. seealso:: :pq:`PQcopyResult` for a description of these values.
