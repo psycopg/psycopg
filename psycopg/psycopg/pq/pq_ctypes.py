@@ -16,6 +16,7 @@ import os
 import sys
 import logging
 import itertools
+import threading
 from os import getpid
 from ctypes import POINTER, Array, addressof, byref, c_char_p, c_int, c_size_t, c_ulong
 from ctypes import c_void_p, cast, create_string_buffer, py_object, string_at
@@ -84,6 +85,11 @@ _pgconns: dict[int, ref[PGconn]] = {}
 # weak reference is already cleared. Only used if there are requests alive.
 _closing: dict[int, PGconn] = {}
 
+# The blocking connect() running in the thread, if any, as [cls, PGconn]:
+# the object is created by the auth data hook if called, before PQconnectdb()
+# returns the pointer.
+_blocking = threading.local()
+
 
 class PGconn:
     """
@@ -134,8 +140,19 @@ class PGconn:
         """
         if not isinstance(conninfo, bytes):
             raise TypeError(f"bytes expected, got {type(conninfo)} instead")
-        if not (pgconn_ptr := impl.PQconnectdb(conninfo)):
+
+        prev_pending = getattr(_blocking, "pending", None)
+        _blocking.pending = pending = [cls, None]
+        try:
+            pgconn_ptr = impl.PQconnectdb(conninfo)
+        finally:
+            _blocking.pending = prev_pending
+
+        if not pgconn_ptr:
             raise MemoryError("couldn't allocate PGconn")
+        if (rv := pending[1]) is not None and rv._pgconn_ptr is not None:
+            if addressof(rv._pgconn_ptr.contents) == addressof(pgconn_ptr.contents):
+                return rv
         return cls(pgconn_ptr)
 
     @classmethod
@@ -2063,7 +2080,16 @@ def _lookup_pgconn(addr: int | None) -> PGconn | None:
         return None
     if (wr := _pgconns.get(addr)) is not None and (pgconn := wr()) is not None:
         return pgconn
-    return _closing.get(addr)
+    if (pgconn := _closing.get(addr)) is not None:
+        return pgconn
+
+    # A connection made by a blocking connect(): create the object it will
+    # return.
+    if (pending := getattr(_blocking, "pending", None)) and pending[1] is None:
+        pending[1] = pgconn = pending[0](cast(addr, impl.PGconn_ptr))
+        return pgconn
+
+    return None
 
 
 def _call_prev_hook(type_: int, addr: int | None, data: int | None) -> int:

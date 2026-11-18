@@ -175,6 +175,69 @@ def test_connect_start(oauth_server: FakeOAuthServer, auth_data_hook: None) -> N
     pgconn.finish()
 
 
+def test_blocking_connect(oauth_server: FakeOAuthServer, auth_data_hook: None) -> None:
+    # The hook receives the object returned by the blocking connect().
+    pgconns = []
+
+    def hook(request: pq.AuthDataRequest, pgconn: pq.abc.PGconn) -> bool:
+        assert isinstance(request, pq.OAuthBearerRequest)
+        pgconns.append(pgconn)
+        assert psycopg.connecting_class(pgconn) is None
+        assert pgconn.host == b"127.0.0.1"
+        request.token = "my-token"
+        return True
+
+    pq.set_auth_data_hook(hook)
+    pgconn = pq.PGconn.connect(oauth_server.conninfo.encode())
+    assert pgconn.status == pq.ConnStatus.OK, pgconn.get_error_message()
+    assert pgconns == [pgconn]
+    assert oauth_server.tokens == ["my-token"]
+
+    # And by the blocking reset().
+    pgconn.reset()
+    assert pgconn.status == pq.ConnStatus.OK, pgconn.get_error_message()
+    assert pgconns == [pgconn, pgconn]
+    assert oauth_server.tokens == ["my-token", "my-token"]
+    pgconn.finish()
+
+
+def test_blocking_connect_async(oauth_server: FakeOAuthServer, flow: AsyncFlow) -> None:
+    # The async flow works with the blocking connect() too.
+    flow.ready_later()
+    pgconn = pq.PGconn.connect(oauth_server.conninfo.encode())
+    assert pgconn.status == pq.ConnStatus.OK, pgconn.get_error_message()
+    assert flow.polls and all(p is pgconn for p in flow.polls)
+    assert flow.cleanups == [pgconn]
+    assert oauth_server.tokens == ["async-token"]
+    pgconn.finish()
+
+
+def test_blocking_connect_nested(
+    oauth_server: FakeOAuthServer, auth_data_hook: None
+) -> None:
+    # A blocking connection made inside the hook gets its own object.
+    pgconns: list[pq.abc.PGconn] = []
+    inner: list[pq.abc.PGconn] = []
+
+    def hook(request: pq.AuthDataRequest, pgconn: pq.abc.PGconn) -> bool:
+        assert isinstance(request, pq.OAuthBearerRequest)
+        pgconns.append(pgconn)
+        request.token = f"token-{len(pgconns)}"
+        if len(pgconns) == 1:
+            inner.append(pq.PGconn.connect(oauth_server.conninfo.encode()))
+        return True
+
+    pq.set_auth_data_hook(hook)
+    pgconn = pq.PGconn.connect(oauth_server.conninfo.encode())
+    assert pgconn.status == pq.ConnStatus.OK, pgconn.get_error_message()
+    assert inner[0].status == pq.ConnStatus.OK, inner[0].get_error_message()
+    assert pgconns == [pgconn, inner[0]]
+    assert inner[0] is not pgconn
+    assert sorted(oauth_server.tokens) == ["token-1", "token-2"]
+    inner[0].finish()
+    pgconn.finish()
+
+
 def test_reset_start(oauth_server: FakeOAuthServer, auth_data_hook: None) -> None:
     pgconns = []
 
@@ -380,7 +443,10 @@ class AsyncFlow:
 
     def ready(self, status: pq.PollingStatus = pq.PollingStatus.OK) -> None:
         self.status = status
-        self.wsock.send(b"x")
+        try:
+            self.wsock.send(b"x")
+        except OSError:
+            pass  # closed at the end of the test
 
     def ready_later(self, delay: float = 0.1) -> None:
         threading.Timer(delay, self.ready).start()
