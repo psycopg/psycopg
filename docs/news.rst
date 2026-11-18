@@ -25,6 +25,8 @@ Psycopg 3.4.0 (unreleased)
   instead of `!str`. Add `~types.catalog.register_catalog_vectors()` to load
   :sql:`int2vector` and :sql:`oidvector` values as sequences of numbers
   (:ticket:`#320, #1322`).
+- Add the `~types.numeric.Oid8` wrapper to dump Python `!int` to the
+  PostgreSQL 19 :sql:`oid8` data type (:ticket:`#1514`).
 
 .. rubric:: Other changes
 
