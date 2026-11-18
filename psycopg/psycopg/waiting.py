@@ -162,6 +162,9 @@ def wait_conn(
     except StopIteration as ex:
         rv: RV = ex.value
         return rv
+    finally:
+        # Close the connection now if we are abandoning it (timeout, Ctrl-C).
+        gen.close()
 
 
 def wait_connect_gen(
@@ -404,6 +407,10 @@ async def wait_conn_async(
     except StopIteration as ex:
         rv = ex.value
         return rv
+    finally:
+        # Close the connection now if we are abandoning it (timeout,
+        # cancellation).
+        gen.close()
 
 
 async def wait_connect_async(
