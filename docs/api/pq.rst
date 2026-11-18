@@ -377,28 +377,11 @@ connecting, so:
 - it shouldn't keep a reference to `!pgconn`. It can keep the request, which
   remains valid until the libpq is done with it.
 
-.. function:: set_auth_data_hook(hook: Callable[[AuthDataRequest, abc.PGconn], bool] | None) -> None
-
-    Set the authentication data hook, called for every connection in the
-    process.
-
-    :param hook: The function to call, or `!None` to remove the current hook.
-
-    The function replaces the hook previously set: use
-    `get_auth_data_hook()` before setting yours, and call the previous hook
-    for the requests you don't handle, if you want to play well with other
-    libraries. See :ref:`oauth-global-hook`.
-
-    Raise `~psycopg.NotSupportedError` if the libpq version is less than 18.
+.. autofunction:: set_auth_data_hook(hook: Callable[[AuthDataRequest, abc.PGconn], bool] | None)
 
     .. seealso:: The :pq:`PQsetAuthDataHook()` libpq function.
 
-.. function:: get_auth_data_hook() -> Callable[[AuthDataRequest, abc.PGconn], bool] | None
-
-    Return the authentication data hook, `!None` if none is set.
-
-    Only the hook set by `set_auth_data_hook()` is returned, not the libpq
-    default one.
+.. autofunction:: get_auth_data_hook() -> Callable[[AuthDataRequest, abc.PGconn], bool] | None
 
     .. seealso:: The :pq:`PQgetAuthDataHook()` libpq function.
 
@@ -421,63 +404,25 @@ hook again with an `OAuthBearerRequest`, before falling back on its default.
     makes each of them.
 
 
-.. class:: AuthDataRequest()
+.. autoclass:: AuthDataRequest()
 
-    The base class of the requests passed to an authentication data hook.
-
-    .. attribute:: auth_data_type
-        :type: AuthData
-
-        The type of data requested, as the libpq identifies it.
+    .. autoattribute:: auth_data_type
 
 
-.. class:: PromptOAuthDevice()
-
-    The request to show a device authorization prompt to the user.
-
-    It is made by the device authorization flow implemented by the libpq,
-    when the user must visit a web page to authorize the connection. The
-    hook should show the information to the user and return `!True`,
-    without waiting. If the hook doesn't return `!True` the libpq prints a
-    message on stderr. See :ref:`oauth-device-prompt`.
-
-    The request is synchronous only: unlike `OAuthBearerRequest` it has no
-    `!set_async()`, so the hook must not block, if the connection is async.
+.. autoclass:: PromptOAuthDevice()
 
     .. seealso:: The `PGpromptOAuthDevice`__ libpq structure, passed with a
         `!PQAUTHDATA_PROMPT_OAUTH_DEVICE` request.
 
         .. __: https://www.postgresql.org/docs/current/libpq-oauth.html#LIBPQ-OAUTH-AUTHDATA-PROMPT-OAUTH-DEVICE
 
-    .. attribute:: verification_uri
-        :type: str
-
-        The address the user must visit.
-
-    .. attribute:: user_code
-        :type: str
-
-        The code the user must enter in the page.
-
-    .. attribute:: verification_uri_complete
-        :type: str | None
-
-        An address including the code, if the provider offers one: suitable
-        for a link, or a QR code.
-
-    .. attribute:: expires_in
-        :type: int
-
-        The number of seconds the user has to complete the authorization.
+    .. autoattribute:: verification_uri
+    .. autoattribute:: user_code
+    .. autoattribute:: verification_uri_complete
+    .. autoattribute:: expires_in
 
 
-.. class:: OAuthBearerRequest()
-
-    The request for an OAuth bearer token.
-
-    The hook either sets the `token` and returns `!True`, or, if the token
-    can't be obtained without blocking, calls `set_async()` and returns
-    `!True`. See :ref:`oauth-hook` and :ref:`oauth-async`.
+.. autoclass:: OAuthBearerRequest()
 
     .. seealso:: The `PGoauthBearerRequest`__ libpq structure, passed with a
         `!PQAUTHDATA_OAUTH_BEARER_TOKEN` request.
@@ -487,58 +432,14 @@ hook again with an `OAuthBearerRequest`, before falling back on its default.
     The libpq 19 and newer make this request only if the hook didn't handle
     an `OAuthBearerRequestV2`.
 
-    .. attribute:: openid_configuration
-        :type: str | None
-
-        The URL of the OAuth discovery document of the provider.
-
-    .. attribute:: scope
-        :type: str | None
-
-        The space-separated scopes required by the server, if known.
-
-    .. attribute:: token
-        :type: str | None
-
-        The bearer token to send to the server, to be set by the hook.
-
-    .. method:: set_async(poll: Callable[[abc.PGconn], PollingStatus], \
-            cleanup: Callable[[abc.PGconn], None]) -> None
-
-        Declare that the token will be available later.
-
-        :param poll: A function called by the libpq to check if the token is
-            available. It must not block.
-        :param cleanup: A function called when the libpq doesn't need the
-            request anymore, whether a token was provided or not.
-
-        Both functions receive the connection being authenticated.
-
-        After the hook returns `!True`, the libpq calls `!poll()`, which
-        must return:
-
-        - `~PollingStatus.OK`, after setting the `token`;
-        - `~PollingStatus.READING` or `~PollingStatus.WRITING`, after setting
-          `altsock` to a socket: `!poll()` will be called again when the
-          socket is readable, or writable;
-        - `~PollingStatus.FAILED` if the token can't be obtained. Raising an
-          exception has the same effect.
-
-        `!cleanup()` might be called while the connection is being closed, or
-        finalized.
-
-    .. attribute:: altsock
-        :type: int | None
-
-        The file descriptor of the socket to wait for, when `!poll()` returns
-        `!READING` or `!WRITING`. The connection is waited on this socket
-        instead of on its own one.
+    .. autoattribute:: openid_configuration
+    .. autoattribute:: scope
+    .. autoattribute:: token
+    .. automethod:: set_async(poll: Callable[[abc.PGconn], PollingStatus], cleanup: Callable[[abc.PGconn], None])
+    .. autoattribute:: altsock
 
 
-.. class:: OAuthBearerRequestV2()
-
-    The request for an OAuth bearer token made by the libpq 19 and newer: an
-    `OAuthBearerRequest` with the following additions.
+.. autoclass:: OAuthBearerRequestV2()
 
     You can use `Capabilities.has_oauth_hook_v2()
     <psycopg.Capabilities.has_oauth_hook_v2>` to check if the libpq makes
@@ -549,18 +450,8 @@ hook again with an `OAuthBearerRequest`, before falling back on its default.
 
         .. __: https://www.postgresql.org/docs/current/libpq-oauth.html#LIBPQ-OAUTH-AUTHDATA-OAUTH-BEARER-TOKEN-V2
 
-    .. attribute:: issuer
-        :type: str
-
-        The identifier of the provider, as in the ``oauth_issuer`` connection
-        parameter.
-
-    .. attribute:: error
-        :type: str | None
-
-        A message describing why a token couldn't be obtained, which the
-        hook may set before failing, raising an exception. The libpq includes
-        it in the message of the exception raised on the failed connection.
+    .. autoattribute:: issuer
+    .. autoattribute:: error
 
 
 Data structures
@@ -636,33 +527,11 @@ Enumerations
     .. seealso:: :pq:`PQsetTraceFlags` for a description of these values.
 
 
-.. class:: AuthData
-
-    The type of data requested to an :ref:`authentication data hook
-    <pq-auth-data>`.
-
-    It is usually found as the `AuthDataRequest.auth_data_type` attribute of
-    the request received by the hook.
+.. autoclass:: AuthData
+    :members:
 
     .. versionadded:: 3.4
 
     .. seealso:: The `PGauthData`__ libpq enum.
 
         .. __: https://www.postgresql.org/docs/current/libpq-oauth.html#LIBPQ-OAUTH-AUTHDATA-HOOKS-TYPES
-
-    .. attribute:: PROMPT_OAUTH_DEVICE
-
-        The user must visit a device authorization URL: a
-        `PromptOAuthDevice` request.
-
-    .. attribute:: OAUTH_BEARER_TOKEN
-
-        The server requests an OAuth bearer token: an `OAuthBearerRequest`,
-        from the libpq 18.
-
-    .. attribute:: OAUTH_BEARER_TOKEN_V2
-
-        The server requests an OAuth bearer token: an
-        `OAuthBearerRequestV2`, from the libpq 19 and newer, which makes
-        available the `~OAuthBearerRequestV2.issuer` and receives the
-        `~OAuthBearerRequestV2.error`.

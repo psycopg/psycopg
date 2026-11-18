@@ -319,6 +319,50 @@ cdef extern from "libpq-fe.h":
     PQnoticeReceiver PQsetNoticeReceiver(
         PGconn *conn, PQnoticeReceiver prog, void *arg) noexcept nogil
 
+    # 32.20. OAuth Support
+    ctypedef enum PGauthData:
+        PQAUTHDATA_PROMPT_OAUTH_DEVICE
+        PQAUTHDATA_OAUTH_BEARER_TOKEN
+        PQAUTHDATA_OAUTH_BEARER_TOKEN_V2
+
+    ctypedef struct PGpromptOAuthDevice:
+        const char *verification_uri
+        const char *user_code
+        const char *verification_uri_complete
+        int expires_in
+
+    # PQ_SOCKTYPE in libpq-fe.h: uintptr_t on Windows, int elsewhere.
+    ctypedef int pq_socktype "psyco_pq_socktype"
+
+    cdef struct PGoauthBearerRequest
+
+    ctypedef PostgresPollingStatusType (*PQoauthAsync_f)(
+        PGconn *conn, PGoauthBearerRequest *request, pq_socktype *altsock
+    ) noexcept nogil
+    ctypedef void (*PQoauthCleanup_f)(
+        PGconn *conn, PGoauthBearerRequest *request
+    ) noexcept nogil
+
+    cdef struct PGoauthBearerRequest:
+        const char *openid_configuration
+        const char *scope
+        PQoauthAsync_f async_ "async"
+        PQoauthCleanup_f cleanup
+        char *token
+        void *user
+
+    ctypedef struct PGoauthBearerRequestV2:
+        PGoauthBearerRequest v1
+        const char *issuer
+        const char *error
+
+    ctypedef int (*PQauthDataHook_type)(
+        PGauthData type, PGconn *conn, void *data
+    ) noexcept nogil
+    void PQsetAuthDataHook(PQauthDataHook_type hook) noexcept nogil
+    PQauthDataHook_type PQgetAuthDataHook() noexcept nogil
+    int PQdefaultAuthDataHook(PGauthData type, PGconn *conn, void *data) noexcept nogil
+
     # 33.18. SSL Support
     void PQinitOpenSSL(int do_ssl, int do_crypto) noexcept nogil
 
@@ -387,5 +431,55 @@ typedef struct pg_cancel_conn PGcancelConn;
 
 #if PG_VERSION_NUM < 180000
 #define PQfullProtocolVersion(conn) 0
+#endif
+
+#ifdef _WIN32
+typedef uintptr_t psyco_pq_socktype;
+#else
+typedef int psyco_pq_socktype;
+#endif
+
+#ifndef LIBPQ_HAS_PROMPT_OAUTH_DEVICE
+/* libpq < 18: no auth data hooks. Declare enough to compile: the functions
+ * are never called, as the feature is checked before. */
+typedef enum {
+    PQAUTHDATA_PROMPT_OAUTH_DEVICE,
+    PQAUTHDATA_OAUTH_BEARER_TOKEN
+} PGauthData;
+
+typedef struct _PGpromptOAuthDevice {
+    const char *verification_uri;
+    const char *user_code;
+    const char *verification_uri_complete;
+    int expires_in;
+} PGpromptOAuthDevice;
+
+typedef struct PGoauthBearerRequest {
+    const char *openid_configuration;
+    const char *scope;
+    PostgresPollingStatusType (*async) (PGconn *conn,
+                                        struct PGoauthBearerRequest *request,
+                                        psyco_pq_socktype *altsock);
+    void (*cleanup) (PGconn *conn, struct PGoauthBearerRequest *request);
+    char *token;
+    void *user;
+} PGoauthBearerRequest;
+
+typedef int (*PQauthDataHook_type) (PGauthData type, PGconn *conn, void *data);
+#define PQsetAuthDataHook(hook) do {} while (0)
+#define PQgetAuthDataHook() ((PQauthDataHook_type)NULL)
+#define PQdefaultAuthDataHook(type, conn, data) 0
+#endif
+
+#ifndef LIBPQ_HAS_OAUTH_BEARER_TOKEN_V2
+/* libpq < 19: declare the V2 request, which a newer libpq at runtime may
+ * pass to the hook. */
+#define PQAUTHDATA_OAUTH_BEARER_TOKEN_V2 2
+
+typedef struct {
+    PGoauthBearerRequest v1;
+    const char *issuer;
+    const char *error;
+} PGoauthBearerRequestV2;
 #endif
 """

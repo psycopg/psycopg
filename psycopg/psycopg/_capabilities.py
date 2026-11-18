@@ -89,6 +89,23 @@ class Capabilities:
         """
         return self._has_feature("PGconn.send_close_prepared()", 170000, check=check)
 
+    def has_oauth_hook(self, check: bool = False) -> bool:
+        """Check if the :ref:`authentication data hooks <pq-auth-data>`, used
+        for :ref:`OAuth authentication <oauth>`, are implemented.
+
+        The feature requires libpq 18.0 or greater.
+        """
+        return self._has_feature("pq.set_auth_data_hook()", 180000, check=check)
+
+    def has_oauth_hook_v2(self, check: bool = False) -> bool:
+        """Check if the libpq makes the newer version of the OAuth token request
+        to the :ref:`authentication data hooks <pq-auth-data>`
+        (`~pq.OAuthBearerRequestV2`).
+
+        The feature requires libpq 19.0 or greater.
+        """
+        return self._has_feature("pq.OAuthBearerRequestV2", 190000, check=check)
+
     def _has_feature(self, feature: str, want_version: int, check: bool) -> bool:
         """
         Check if a version is supported.
