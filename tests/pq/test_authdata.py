@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from select import select
 from typing import Any
 
@@ -236,6 +237,104 @@ def test_set_hook_reuses_trampoline(
     with pytest.raises(psycopg.OperationalError):
         psycopg.connect(oauth_server.conninfo)
     assert prev_c_hook
+
+
+class MyBaseException(BaseException):
+    pass
+
+
+@pytest.mark.parametrize("exc", [ZeroDivisionError, MyBaseException])
+def test_hook_error(
+    oauth_server: FakeOAuthServer,
+    auth_data_hook: None,
+    caplog: pytest.LogCaptureFixture,
+    exc: type[BaseException],
+) -> None:
+    # An exception fails the authentication and is swallowed, without logging.
+    caplog.set_level(logging.DEBUG)
+
+    def hook(request: pq.AuthDataRequest, pgconn: pq.abc.PGconn) -> bool:
+        if isinstance(request, pq.OAuthBearerRequest):
+            request.token = "not-sent"
+        raise exc("hook failed")
+
+    pq.set_auth_data_hook(hook)
+    with pytest.raises(psycopg.OperationalError) as ex:
+        psycopg.connect(oauth_server.conninfo)
+
+    assert "hook failed" not in str(ex.value)
+    assert ex.value.__cause__ is None
+    assert not [r for r in caplog.records if "hook failed" in r.getMessage()]
+    # The libpq didn't fall back on its builtin flow, nor sent a token.
+    assert "OpenID discovery" not in str(ex.value)
+    assert not oauth_server.tokens
+
+
+@pytest.mark.libpq(">= 19")
+def test_hook_error_v2(oauth_server: FakeOAuthServer, auth_data_hook: None) -> None:
+    # The error set on a V2 request ends up in the connection error.
+    def hook(request: pq.AuthDataRequest, pgconn: pq.abc.PGconn) -> bool:
+        assert isinstance(request, pq.OAuthBearerRequestV2)
+        request.error = "you are not logged in"
+        raise LookupError("no token available")
+
+    pq.set_auth_data_hook(hook)
+    with pytest.raises(psycopg.OperationalError, match="you are not logged in"):
+        psycopg.connect(oauth_server.conninfo)
+    assert not oauth_server.tokens
+
+
+@pytest.mark.libpq(">= 19")
+def test_declined_error_v2(oauth_server: FakeOAuthServer, auth_data_hook: None) -> None:
+    # The error set on a declined request is not passed to the libpq.
+    def hook(request: pq.AuthDataRequest, pgconn: pq.abc.PGconn) -> bool:
+        if isinstance(request, pq.OAuthBearerRequestV2):
+            request.error = "should not be seen"
+            return False
+        raise LookupError("no token available")
+
+    pq.set_auth_data_hook(hook)
+    with pytest.raises(psycopg.OperationalError) as ex:
+        psycopg.connect(oauth_server.conninfo)
+    assert "should not be seen" not in str(ex.value)
+
+
+def test_handled_no_token(oauth_server: FakeOAuthServer, auth_data_hook: None) -> None:
+    # A hook returning True without a token makes the libpq fail.
+    def hook(request: pq.AuthDataRequest, pgconn: pq.abc.PGconn) -> bool:
+        return True
+
+    pq.set_auth_data_hook(hook)
+    with pytest.raises(psycopg.OperationalError):
+        psycopg.connect(oauth_server.conninfo)
+    assert not oauth_server.tokens
+
+
+def test_bad_token(oauth_server: FakeOAuthServer, auth_data_hook: None) -> None:
+    # A token of the wrong type fails the authentication.
+    def hook(request: pq.AuthDataRequest, pgconn: pq.abc.PGconn) -> bool:
+        assert isinstance(request, pq.OAuthBearerRequest)
+        request.token = b"bytes-token"  # type: ignore[assignment]
+        return True
+
+    pq.set_auth_data_hook(hook)
+    with pytest.raises(psycopg.OperationalError):
+        psycopg.connect(oauth_server.conninfo)
+    assert not oauth_server.tokens
+
+
+def test_token_refused(oauth_server: FakeOAuthServer, auth_data_hook: None) -> None:
+    oauth_server.check_token = lambda token: token == "good-token"
+
+    def hook(request: pq.AuthDataRequest, pgconn: pq.abc.PGconn) -> bool:
+        assert isinstance(request, pq.OAuthBearerRequest)
+        request.token = "bad-token"
+        return True
+
+    pq.set_auth_data_hook(hook)
+    with pytest.raises(psycopg.OperationalError, match="OAuth bearer authentication"):
+        psycopg.connect(oauth_server.conninfo)
+    assert oauth_server.tokens == ["bad-token"]
 
 
 @pytest.mark.libpq("< 18")
