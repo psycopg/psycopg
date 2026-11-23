@@ -281,6 +281,10 @@ than the one loaded (see `version()`).
 
     .. autoattribute:: ntuples
     .. autoattribute:: nfields
+    .. autoattribute:: memory_size
+
+        .. versionadded:: 3.4
+
     .. automethod:: fname
     .. automethod:: ftable
     .. automethod:: ftablecol
