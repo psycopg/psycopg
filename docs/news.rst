@@ -39,6 +39,8 @@ Psycopg 3.4.0 (unreleased)
   `pq.OAuthBearerRequest`, `pq.OAuthBearerRequestV2`, `pq.PromptOAuthDevice`,
   `pq.AuthData`, `pq.get_auth_data_hook()`, `Capabilities.has_oauth_hook()`,
   `Capabilities.has_oauth_hook_v2()`.
+- List dumping to arrays ported to C, resulting in 3 to 20x speedup
+  (:ticket:`#1539`).
 - Drop support for Python 3.10 (:ticket:`#1546`).
 
 
