@@ -29,6 +29,8 @@ Psycopg 3.3.10 (unreleased)
 - Don't try to resolve a ``host`` starting with ``@`` as a hostname: libpq
   connects to it as a Unix-domain socket in the abstract namespace
   (:ticket:`#1524`).
+- Don't raise `!DataError` dumping a list containing the same list object
+  more than once (:ticket:`#1535`).
 
 
 Current release
