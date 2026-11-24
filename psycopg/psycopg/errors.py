@@ -113,6 +113,10 @@ class FinishedPGconn:
         self._raise()
 
     @property
+    def pgconn_ptr(self) -> int | None:
+        return None
+
+    @property
     def socket(self) -> NoReturn:
         self._raise()
 
