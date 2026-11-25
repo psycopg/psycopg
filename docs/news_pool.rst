@@ -27,6 +27,8 @@ psycopg_pool 3.3.4 (unreleased)
   in both regular and null pools (:ticket:`#1475`).
 - Don't create more connections than needed when increasing `!min_size` with
   `~ConnectionPool.resize()` (:ticket:`#1488`).
+- Fix pool stats losing updates in multithreaded programs, especially on
+  free-threaded Python (:ticket:`#1512`).
 
 
 Current release
