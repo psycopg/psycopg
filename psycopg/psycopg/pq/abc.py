@@ -14,9 +14,16 @@ from .._compat import Self
 
 if TYPE_CHECKING:
     from .misc import ConninfoOption, PGnotify, PGresAttDesc
+    from ._auth import AuthDataRequest
+    from ._enums import PollingStatus
 
 # An object implementing the buffer protocol (ish)
 Buffer: TypeAlias = Union[bytes, bytearray, memoryview]
+
+# The signature of an authentication data hook and of its async callbacks.
+AuthDataHook: TypeAlias = Callable[["AuthDataRequest", "PGconn"], bool]
+OAuthPoll: TypeAlias = Callable[["PGconn"], "PollingStatus"]
+OAuthCleanup: TypeAlias = Callable[["PGconn"], None]
 
 
 class PGconn(Protocol):

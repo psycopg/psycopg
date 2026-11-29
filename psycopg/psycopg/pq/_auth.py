@@ -10,19 +10,13 @@ the requests to the hook and copy the data set by the hook to the libpq.
 from __future__ import annotations
 
 import threading
-from typing import TYPE_CHECKING, TypeAlias
+from typing import TYPE_CHECKING
 from collections.abc import Callable
 
-from ._enums import AuthData, PollingStatus
+from ._enums import AuthData
 
 if TYPE_CHECKING:
-    from .abc import PGconn
-
-AuthDataHook: TypeAlias = Callable[["AuthDataRequest", "PGconn"], bool]
-"""The signature of an authentication data hook."""
-
-OAuthPoll: TypeAlias = Callable[["PGconn"], PollingStatus]
-OAuthCleanup: TypeAlias = Callable[["PGconn"], None]
+    from .abc import AuthDataHook, OAuthCleanup, OAuthPoll
 
 
 class AuthDataRequest:
