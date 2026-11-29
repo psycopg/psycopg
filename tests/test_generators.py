@@ -44,6 +44,17 @@ def test_connect_operationalerror_pgconn(generators, dsn, monkeypatch):
         expgconn.exec_(b"select 1")
 
 
+def test_connect_abandoned(proxy, generators):
+    # A connection generator abandoned (e.g. for a timeout) closes the
+    # connection at once.
+    with proxy.deaf_listen():
+        pgconn = psycopg.generators.connect_start(proxy.client_dsn)
+        gen = generators.connect_poll(pgconn)
+        next(gen)
+        gen.close()
+    assert pgconn.status == pq.ConnStatus.BAD
+
+
 @pytest.mark.slow
 @pytest.mark.libpq(">= 17")
 def test_cancel(pgconn, generators):

@@ -37,23 +37,29 @@ def connect_poll(pq.PGconn conn, encoding: str = "utf-8") -> PQGenConn[None]:
     cdef int poll_status = libpq.PGRES_POLLING_WRITING
     cdef object wait
 
-    while True:
-        if (
-            poll_status == libpq.PGRES_POLLING_READING
-            or poll_status == libpq.PGRES_POLLING_WRITING
-        ):
-            wait = WAIT_R if poll_status == libpq.PGRES_POLLING_READING else WAIT_W
-            while not (yield (libpq.PQsocket(pgconn_ptr), wait)):
-                pass
+    try:
+        while True:
+            if (
+                poll_status == libpq.PGRES_POLLING_READING
+                or poll_status == libpq.PGRES_POLLING_WRITING
+            ):
+                wait = WAIT_R if poll_status == libpq.PGRES_POLLING_READING else WAIT_W
+                while not (yield (libpq.PQsocket(pgconn_ptr), wait)):
+                    pass
 
-        elif poll_status == libpq.PGRES_POLLING_OK:
-            break
-        else:
-            _raise_connect_failed(conn, encoding, poll_status)
+            elif poll_status == libpq.PGRES_POLLING_OK:
+                break
+            else:
+                _raise_connect_failed(conn, encoding, poll_status)
 
-        with nogil:
-            poll_status = libpq.PQconnectPoll(pgconn_ptr)
-        logger.debug("connection polled: %s", conn)
+            with nogil:
+                poll_status = libpq.PQconnectPoll(pgconn_ptr)
+            logger.debug("connection polled: %s", conn)
+    except GeneratorExit:
+        # The generator was abandoned (timeout, cancellation): close the
+        # connection now, instead of when the object is collected.
+        conn.finish()
+        raise
 
     conn.nonblocking = 1
 

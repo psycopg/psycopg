@@ -89,24 +89,30 @@ def _connect_poll(conn: PGconn, encoding: str = "utf-8") -> PQGenConn[None]:
     # As per libpq docs, wait for the socket to be writable before polling.
     status: int = POLL_WRITING
 
-    while True:
-        if status == POLL_READING or status == POLL_WRITING:
-            wait = WAIT_R if status == POLL_READING else WAIT_W
-            while not (yield conn.socket, wait):
-                pass
+    try:
+        while True:
+            if status == POLL_READING or status == POLL_WRITING:
+                wait = WAIT_R if status == POLL_READING else WAIT_W
+                while not (yield conn.socket, wait):
+                    pass
 
-        elif status == POLL_OK:
-            break
-        elif status == POLL_FAILED:
-            err = conn.get_error_message(encoding)
-            conn = e.finish_pgconn(conn)
-            raise e.OperationalError(f"connection failed: {err}", pgconn=conn)
-        else:
-            conn = e.finish_pgconn(conn)
-            raise e.InternalError(f"unexpected poll status: {status}", pgconn=conn)
+            elif status == POLL_OK:
+                break
+            elif status == POLL_FAILED:
+                err = conn.get_error_message(encoding)
+                conn = e.finish_pgconn(conn)
+                raise e.OperationalError(f"connection failed: {err}", pgconn=conn)
+            else:
+                conn = e.finish_pgconn(conn)
+                raise e.InternalError(f"unexpected poll status: {status}", pgconn=conn)
 
-        status = conn.connect_poll()
-        logger.debug("connection polled: %s", conn)
+            status = conn.connect_poll()
+            logger.debug("connection polled: %s", conn)
+    except GeneratorExit:
+        # The generator was abandoned (timeout, cancellation): close the
+        # connection now, instead of when the object is collected.
+        conn.finish()
+        raise
 
     conn.nonblocking = 1
 
