@@ -545,33 +545,36 @@ def wait_connect_c(
         has_deadline = True
         deadline = monotonic_nogil() + float(timeout)
 
-    while True:
-        with cython.critical_section(pgconn), nogil:
-            if (pgconn_ptr := pgconn._pgconn_ptr) is not NULL:
-                rv = _connect_loop(
-                    pgconn_ptr,
-                    has_deadline,
-                    deadline,
-                    cinterval,
-                    &poll_status,
-                    &wait_rv,
-                    &err,
-                )
-        if pgconn_ptr is NULL:
-            raise e.OperationalError("the connection is closed")
+    try:
+        while True:
+            with cython.critical_section(pgconn), nogil:
+                if (pgconn_ptr := pgconn._pgconn_ptr) is not NULL:
+                    rv = _connect_loop(
+                        pgconn_ptr,
+                        has_deadline,
+                        deadline,
+                        cinterval,
+                        &poll_status,
+                        &wait_rv,
+                        &err,
+                    )
+            if pgconn_ptr is NULL:
+                raise e.OperationalError("the connection is closed")
 
-        PyErr_CheckSignals()
+            PyErr_CheckSignals()
 
-        if rv == _CONNECT_INTERRUPT:
-            continue
-        elif rv == _CONNECT_POLLED:
-            break
-        elif rv == _CONNECT_TIMEOUT:
-            pgconn.finish()
-            raise e._WaitTimeout("wait timeout expired")
-        else:
-            pgconn.finish()
-            wait_c_set_error(wait_rv, err)
+            if rv == _CONNECT_INTERRUPT:
+                continue
+            elif rv == _CONNECT_POLLED:
+                break
+            elif rv == _CONNECT_TIMEOUT:
+                raise e._WaitTimeout("wait timeout expired")
+            else:
+                wait_c_set_error(wait_rv, err)
+    except BaseException:
+        # Timeout, Ctrl-C, wait error: don't leave the connection open.
+        pgconn.finish()
+        raise
 
     if poll_status != libpq.PGRES_POLLING_OK:
         _raise_connect_failed(pgconn, encoding, poll_status)

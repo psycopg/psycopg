@@ -164,6 +164,7 @@ def test_wait_connect_interrupt(proxy, connfn):
             signal.setitimer(signal.ITIMER_REAL, 0)
             signal.signal(signal.SIGALRM, handler)
         dt = time.time() - t0
+    assert pgconn.status == ConnStatus.BAD
     assert dt == pytest.approx(0.25, abs=0.15)
 
 

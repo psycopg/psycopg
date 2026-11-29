@@ -177,9 +177,11 @@ def wait_connect_gen(
     :param interval: interval (in seconds) to check for other interrupts, e.g.
         to allow Ctrl-C.
     :param timeout: maximum time (in seconds) to wait for the connection.
-        Close `!pgconn` and raise `~psycopg.errors._WaitTimeout` when it
-        expires. `!None` means no timeout.
+        Raise `~psycopg.errors._WaitTimeout` when it expires. `!None` means
+        no timeout.
     :param encoding: the encoding used to decode the error messages.
+
+    Close `!pgconn` in case of error, timeout, or interruption.
 
     This is the generic implementation of `wait_connect()`, driving the
     `~psycopg.generators.connect_poll()` generator using `wait_conn()`.
@@ -189,7 +191,8 @@ def wait_connect_gen(
     try:
         gen = connect_poll(pgconn, encoding)
         wait_conn(gen, interval=interval, timeout=timeout)
-    except e._WaitTimeout:
+    except BaseException:
+        # Timeout, Ctrl-C, cancellation: don't leave the connection open.
         pgconn.finish()
         raise
 
@@ -417,16 +420,19 @@ async def wait_connect_async(
     :param interval: interval (in seconds) to check for other interrupts, e.g.
         to allow Ctrl-C.
     :param timeout: maximum time (in seconds) to wait for the connection.
-        Close `!pgconn` and raise `~psycopg.errors._WaitTimeout` when it
-        expires. `!None` means no timeout.
+        Raise `~psycopg.errors._WaitTimeout` when it expires. `!None` means
+        no timeout.
     :param encoding: the encoding used to decode the error messages.
+
+    Close `!pgconn` in case of error, timeout, or interruption.
     """
     from .generators import connect_poll
 
     try:
         gen = connect_poll(pgconn, encoding)
         await wait_conn_async(gen, interval=interval, timeout=timeout)
-    except e._WaitTimeout:
+    except BaseException:
+        # Timeout, Ctrl-C, cancellation: don't leave the connection open.
         pgconn.finish()
         raise
 
