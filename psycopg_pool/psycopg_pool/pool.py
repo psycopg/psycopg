@@ -253,7 +253,8 @@ class ConnectionPool(Generic[CT], BasePool):
     def _getconn_unchecked(self, timeout: float) -> CT:
         # Critical section: decide here if there's a connection ready
         # or if the client needs to wait.
-        with self._lock:
+        self._lock.acquire()
+        try:
             if not (conn := self._get_ready_connection(timeout)):
                 # No connection available: put the client in the waiting queue
                 t0 = monotonic()
@@ -263,6 +264,8 @@ class ConnectionPool(Generic[CT], BasePool):
 
                 # If there is space for the pool to grow, let's do it
                 self._maybe_grow_pool()
+        finally:
+            self._lock.release()
 
         # If we are in the waiting queue, wait to be assigned a connection
         # (outside the critical section, so only the waiting client is locked)

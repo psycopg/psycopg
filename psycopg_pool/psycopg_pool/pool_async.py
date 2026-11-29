@@ -290,7 +290,8 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
     async def _getconn_unchecked(self, timeout: float) -> ACT:
         # Critical section: decide here if there's a connection ready
         # or if the client needs to wait.
-        async with self._lock:
+        await self._lock.acquire()
+        try:
             if not (conn := (await self._get_ready_connection(timeout))):
                 # No connection available: put the client in the waiting queue
                 t0 = monotonic()
@@ -300,6 +301,8 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
 
                 # If there is space for the pool to grow, let's do it
                 self._maybe_grow_pool()
+        finally:
+            self._lock.release()
 
         # If we are in the waiting queue, wait to be assigned a connection
         # (outside the critical section, so only the waiting client is locked)
