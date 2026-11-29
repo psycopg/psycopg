@@ -1033,6 +1033,32 @@ def test_check_interrupted(dsn, monkeypatch):
         assert set(p._pool) == set(conns)
 
 
+def test_check_interrupted_closing(dsn, monkeypatch):
+    # An interrupt closing a connection failing the check in check() must not
+    # skip its replacement.
+
+    def check_connection(conn):
+        raise Exception("check failed")
+
+    with pool.ConnectionPool(dsn, min_size=1) as p:
+        p.wait()
+        close_orig = p._close_connection
+
+        def close_connection(conn):
+            close_orig(conn)
+            raise KeyboardInterrupt()
+
+        with monkeypatch.context() as m:
+            m.setattr(
+                pool.ConnectionPool, "check_connection", staticmethod(check_connection)
+            )
+            m.setattr(p, "_close_connection", close_connection)
+            with pytest.raises(KeyboardInterrupt):
+                p.check()
+
+        p.wait(timeout=1.0)
+
+
 @skip_async
 def test_check_interrupted_twice(dsn, monkeypatch):
     # The sync pool takes the lock to return the connections after check() is

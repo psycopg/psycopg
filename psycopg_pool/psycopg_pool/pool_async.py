@@ -646,11 +646,12 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
             while conns:
                 conn = conns.pop()
 
-                # Check for expired connections
+                # Check for expired connections. Schedule the replacement before
+                # closing, so that an interruption can't skip it.
                 if conn._expire_at <= monotonic():
                     logger.info("discarding expired connection %s", conn)
-                    await self._close_connection(conn)
                     self.run_task(AddConnection(self))
+                    await self._close_connection(conn)
                     continue
 
                 # Check for broken connections
@@ -659,8 +660,8 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
                 except Exception:
                     self._stats[self._CONNECTIONS_LOST] += 1
                     logger.warning("discarding broken connection: %s", conn)
-                    await self._close_connection(conn)
                     self.run_task(AddConnection(self))
+                    await self._close_connection(conn)
                 except BaseException:
                     conns.append(conn)
                     raise
@@ -861,8 +862,8 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
         except BaseException:
             # Interrupted (e.g. KeyboardInterrupt in rollback or in the reset
             # callback): the connection would be lost. Replace it.
-            await self._close_connection(conn)
             self.run_task(AddConnection(self))
+            await self._close_connection(conn)
             raise
 
         if from_getconn:
@@ -998,8 +999,8 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
             await self._lock.acquire()
         except BaseException:
             for conn in conns:
-                await self._close_connection(conn)
                 self.run_task(AddConnection(self))
+                await self._close_connection(conn)
             raise
 
     async def _give_to_waiting(self, pos: WaitingClient[ACT], conn: ACT) -> bool:
@@ -1014,8 +1015,8 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
         except BaseException:
             if pos.conn is not conn:
                 self._waiting.appendleft(pos)
-                await self._close_connection(conn)
                 self.run_task(AddConnection(self))
+                await self._close_connection(conn)
             raise
 
     async def _shrink_pool(self) -> None:
