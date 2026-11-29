@@ -18,6 +18,15 @@ psycopg_pool 3.3.4 (unreleased)
 - Fix the count of connections in `NullConnectionPool` becoming negative
   after a failed `~NullConnectionPool.wait()`.
 - Don't grow the pool when calling `~ConnectionPool.check()` (:ticket:`#1434`).
+- Fix connections leaked when the pool is closed while they are being returned
+  to it, for instance by a pool with a `!reset` callback.
+- Close the connections in the pool and fail the waiting clients even if
+  `~ConnectionPool.close()` is interrupted.
+- Don't lose connections if `~ConnectionPool.check()` is interrupted, and
+  propagate the interruption. Close the connections failing the check.
+- Close the connections failing the `!configure` callback.
+- Don't lose connections if `~ConnectionPool.putconn()`, or a client waiting
+  for a connection, is interrupted.
 
 
 Current release

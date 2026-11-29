@@ -130,8 +130,10 @@ def test_setup_no_timeout(pool_cls, dsn, proxy):
 @pytest.mark.slow
 def test_configure_badstate(pool_cls, dsn, caplog):
     caplog.set_level(logging.WARNING, logger="psycopg.pool")
+    conns = []
 
     def configure(conn):
+        conns.append(conn)
         conn.execute("select 1")
 
     with pool_cls(dsn, min_size=min_size(pool_cls), configure=configure) as p:
@@ -140,13 +142,17 @@ def test_configure_badstate(pool_cls, dsn, caplog):
 
     assert caplog.records
     assert "INTRANS" in caplog.records[0].message
+    assert conns
+    ensure_closed(conns)
 
 
 @pytest.mark.slow
 def test_configure_broken(pool_cls, dsn, caplog):
     caplog.set_level(logging.WARNING, logger="psycopg.pool")
+    conns = []
 
     def configure(conn):
+        conns.append(conn)
         with conn.transaction():
             conn.execute("WAT")
 
@@ -156,6 +162,8 @@ def test_configure_broken(pool_cls, dsn, caplog):
 
     assert caplog.records
     assert "WAT" in caplog.records[0].message
+    assert conns
+    ensure_closed(conns)
 
 
 @pytest.mark.slow
@@ -715,6 +723,121 @@ def test_drain(pool_cls, dsn):
             assert pids2 == pids3
 
 
+def test_reset_close(pool_cls, dsn, monkeypatch):
+    # A connection returned with a reset callback is processed by a worker:
+    # it shouldn't be lost if the pool is closed before the worker runs.
+    conns = track_connections(monkeypatch, pool_cls)
+
+    def reset(conn):
+        pass
+
+    with pool_cls(dsn, min_size=min_size(pool_cls), reset=reset) as p:
+        with p.connection():
+            pass
+
+    ensure_closed(conns)
+
+
+def test_reset_putconn_close(pool_cls, dsn, monkeypatch):
+    conns = track_connections(monkeypatch, pool_cls)
+
+    def reset(conn):
+        pass
+
+    p = pool_cls(dsn, min_size=min_size(pool_cls), reset=reset, open=False)
+    p.open(wait=True)
+    conn = p.getconn()
+    p.putconn(conn)
+    p.close()
+    ensure_closed(conns)
+
+
+def test_reset_close_waiting(pool_cls, dsn, monkeypatch):
+    # The connection returned is for a waiting client (so the null pool doesn't
+    # close it), but the pool closes before the worker can reset it.
+    conns = track_connections(monkeypatch, pool_cls)
+
+    def reset(conn):
+        pass
+
+    def waiter():
+        try:
+            with p.connection(timeout=2.0):
+                pass
+        except pool.PoolClosed:
+            pass
+
+    with pool_cls(dsn, min_size=min_size(pool_cls), max_size=1, reset=reset) as p:
+        conn = p.getconn()
+        t = spawn(waiter)
+        ensure_waiting(p)
+        p.putconn(conn)
+
+    gather(t)
+    ensure_closed(conns)
+
+
+def test_interrupt_in_queue(pool_cls, dsn, monkeypatch):
+    # A client interrupted while waiting in the queue must not be given a
+    # connection later, which would be lost.
+    from psycopg_pool.pool import WaitingClient
+    from psycopg_pool._acompat import Condition
+
+    class InterruptingCondition(Condition):
+
+        def wait(self, timeout: float | None = None) -> bool:
+            raise KeyboardInterrupt()
+
+    init_orig = WaitingClient.__init__
+
+    def init(self):
+        init_orig(self)
+        self._cond = InterruptingCondition()
+
+    with pool_cls(dsn, min_size=min_size(pool_cls), max_size=1) as p:
+        conn = p.getconn()
+        monkeypatch.setattr(WaitingClient, "__init__", init)
+        with pytest.raises(KeyboardInterrupt):
+            p.getconn()
+        monkeypatch.undo()
+
+        p.putconn(conn)
+        with p.connection(timeout=1.0) as conn:
+            conn.execute("select 1")
+
+
+def test_interrupt_entering_queue(pool_cls, dsn, monkeypatch):
+    # Same as above, but interrupted before the client waits, acquiring its lock
+    from psycopg_pool.pool import WaitingClient
+    from psycopg_pool._acompat import Condition
+
+    class InterruptingCondition(Condition):
+        interrupt = True
+
+        def __enter__(self):
+            if self.interrupt:
+                self.interrupt = False
+                raise KeyboardInterrupt()
+            return super().__enter__()
+
+    init_orig = WaitingClient.__init__
+
+    def init(self):
+        init_orig(self)
+        self._cond = InterruptingCondition()
+
+    with pool_cls(dsn, min_size=min_size(pool_cls), max_size=1) as p:
+        conn = p.getconn()
+        monkeypatch.setattr(WaitingClient, "__init__", init)
+        with pytest.raises(KeyboardInterrupt):
+            p.getconn()
+        monkeypatch.undo()
+
+        p.putconn(conn)
+        with p.connection(timeout=1.0) as conn:
+            conn.execute("select 1")
+
+
 def min_size(pool_cls, num=1):
     """Return the minimum min_size supported by the pool class."""
     if pool_cls is pool.ConnectionPool:
@@ -747,3 +870,30 @@ def ensure_waiting(p, num=1):
     """
     while len(p._waiting) < num:
         sleep(0)
+
+
+def track_connections(monkeypatch, pool_cls):
+    """
+    Return a list where every connection created by *pool_cls* will be added.
+    """
+    conns: list[Any] = []
+
+    def connect_track(self, timeout=None):
+        conn = connect_orig(self, timeout=timeout)
+        conns.append(conn)
+        return conn
+
+    connect_orig = pool_cls._connect
+    monkeypatch.setattr(pool_cls, "_connect", connect_track)
+    return conns
+
+
+def ensure_closed(conns, timeout=1.0):
+    """
+    Fail if all the connections are not closed within *timeout* sec.
+    """
+    deadline = time() + timeout
+    while leaked := [conn for conn in conns if not conn.closed]:
+        if time() > deadline:
+            pytest.fail(f"connections leaked: {leaked}")
+        sleep(0.01)

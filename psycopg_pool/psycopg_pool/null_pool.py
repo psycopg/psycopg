@@ -129,7 +129,8 @@ class NullConnectionPool(_BaseNullConnectionPool, ConnectionPool[CT]):
         # Close the connection if no client is waiting for it, or if the pool
         # is closed. For extra refcare remove the pool reference from it.
         # Maintain the stats.
-        with self._lock:
+        self._acquire_lock_for(conn)
+        try:
             if not self._closed and self._waiting:
                 return False
 
@@ -139,6 +140,8 @@ class NullConnectionPool(_BaseNullConnectionPool, ConnectionPool[CT]):
             self._close_connection(conn)
             self._nconns -= 1
             return True
+        finally:
+            self._lock.release()
 
     def resize(self, min_size: int, max_size: int | None = None) -> None:
         """Change the size of the pool during runtime.
@@ -166,11 +169,12 @@ class NullConnectionPool(_BaseNullConnectionPool, ConnectionPool[CT]):
 
         # Critical section: if there is a client waiting give it the connection
         # otherwise put it back into the pool.
-        with self._lock:
+        self._acquire_lock_for(conn)
+        try:
             while self._waiting:
                 # If there is a client waiting (which is still waiting and
                 # hasn't timed out), give it the connection and notify it.
-                if self._waiting.popleft().set(conn):
+                if self._give_to_waiting(self._waiting.popleft(), conn):
                     break
             else:
                 # No client waiting for a connection: close the connection
@@ -182,3 +186,5 @@ class NullConnectionPool(_BaseNullConnectionPool, ConnectionPool[CT]):
                 # waiter if the pool is ready.
                 if self._pool_full_event:
                     self._pool_full_event.set()
+        finally:
+            self._lock.release()

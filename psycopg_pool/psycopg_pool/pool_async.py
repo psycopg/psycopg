@@ -306,10 +306,17 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
         if not conn:
             try:
                 conn = await pos.wait(timeout=timeout)
-            except CLIENT_EXCEPTIONS:
-                if pos.conn:
-                    self.run_task(ReturnConnection(self, pos.conn, from_getconn=True))
+            except BaseException as ex:
                 self._stats[self._REQUESTS_ERRORS] += 1
+                try:
+                    # wait() may have been interrupted before failing the
+                    # client: make sure it can't be given a connection anymore.
+                    await pos.fail(ex)
+                finally:
+                    if pos.conn:
+                        await self._return_connection_in_worker(
+                            pos.conn, from_getconn=True
+                        )
                 raise
             finally:
                 t1 = monotonic()
@@ -397,9 +404,40 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
     async def _putconn(self, conn: ACT, from_getconn: bool) -> None:
         # Use a worker to perform eventual maintenance work in a separate task
         if self._reset:
-            self.run_task(ReturnConnection(self, conn, from_getconn=from_getconn))
+            await self._return_connection_in_worker(conn, from_getconn=from_getconn)
         else:
             await self._return_connection(conn, from_getconn=from_getconn)
+
+    async def _return_connection_in_worker(
+        self, *conns: ACT, from_getconn: bool
+    ) -> None:
+        """Return connections to the pool using a maintenance worker.
+
+        If the pool is closed its workers are stopping and they might not run
+        the task: close the connections instead.
+        """
+        if True:  # ASYNC
+            # No await between the check and the enqueuing, which is atomic.
+            for conn in conns:
+                if self._closed:
+                    await self._close_connection(conn)
+                else:
+                    self.run_task(
+                        ReturnConnection(self, conn, from_getconn=from_getconn)
+                    )
+        else:
+            # Don't enqueue the tasks after close() has stopped the workers.
+            self._acquire_lock_for(*conns)
+            try:
+                for conn in conns:
+                    if self._closed:
+                        self._close_connection(conn)
+                    else:
+                        self.run_task(
+                            ReturnConnection(self, conn, from_getconn=from_getconn)
+                        )
+            finally:
+                self._lock.release()
 
     async def _maybe_close_connection(self, conn: ACT) -> bool:
         """Close a returned connection if necessary.
@@ -508,32 +546,39 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
         if self._closed:
             return
 
-        async with self._lock:
-            self._closed = True
-            logger.debug("pool %r closed", self.name)
+        waiting: list[WaitingClient[ACT]] = []
+        connections: list[ACT] = []
+        try:
+            async with self._lock:
+                self._closed = True
+                logger.debug("pool %r closed", self.name)
 
-            # Take waiting client and pool connections out of the state
-            waiting = list(self._waiting)
-            self._waiting.clear()
-            connections = list(self._pool)
-            self._pool.clear()
+                # Take waiting client and pool connections out of the state
+                waiting = list(self._waiting)
+                self._waiting.clear()
+                connections = list(self._pool)
+                self._pool.clear()
 
-            # Take the workers out of the pool. Will stop them outside the lock
-            workers = await self._signal_stop_worker()
+                # Take the workers out of the pool. Will stop them outside the
+                # lock
+                workers = await self._signal_stop_worker()
 
-        # Now that the flag _closed is set, getconn will fail immediately,
-        # putconn will just close the returned connection.
+            # Now that the flag _closed is set, getconn will fail immediately,
+            # putconn will just close the returned connection.
 
-        # Wait for the worker tasks to terminate
-        await agather(*workers, timeout=timeout)
+            # Wait for the worker tasks to terminate
+            await agather(*workers, timeout=timeout)
 
-        # Close the connections that were still in the pool
-        for conn in connections:
-            await self._close_connection(conn)
+        finally:
+            # Even if the wait was interrupted (e.g. close() was cancelled)
+            # close the connections that were still in the pool...
+            for conn in connections:
+                await self._close_connection(conn)
 
-        # Signal to eventual clients in the queue that business is closed.
-        for pos in waiting:
-            await pos.fail(PoolClosed(f"the pool {self.name!r} is closed"))
+            # ...and signal to eventual clients in the queue that business is
+            # closed.
+            for pos in waiting:
+                await pos.fail(PoolClosed(f"the pool {self.name!r} is closed"))
 
     async def _signal_stop_worker(self) -> list[AWorker]:
         # Stop the scheduler
@@ -597,25 +642,36 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
             if self._nconns < self._min_size:
                 self._maybe_grow_pool()
 
-        while conns:
-            conn = conns.pop()
+        try:
+            while conns:
+                conn = conns.pop()
 
-            # Check for expired connections
-            if conn._expire_at <= monotonic():
-                logger.info("discarding expired connection %s", conn)
-                await self._close_connection(conn)
-                self.run_task(AddConnection(self))
-                continue
+                # Check for expired connections
+                if conn._expire_at <= monotonic():
+                    logger.info("discarding expired connection %s", conn)
+                    await self._close_connection(conn)
+                    self.run_task(AddConnection(self))
+                    continue
 
-            # Check for broken connections
-            try:
-                await self.check_connection(conn)
-            except CLIENT_EXCEPTIONS:
-                self._stats[self._CONNECTIONS_LOST] += 1
-                logger.warning("discarding broken connection: %s", conn)
-                self.run_task(AddConnection(self))
-            else:
-                await self._add_to_pool(conn)
+                # Check for broken connections
+                try:
+                    await self.check_connection(conn)
+                except Exception:
+                    self._stats[self._CONNECTIONS_LOST] += 1
+                    logger.warning("discarding broken connection: %s", conn)
+                    await self._close_connection(conn)
+                    self.run_task(AddConnection(self))
+                except BaseException:
+                    conns.append(conn)
+                    raise
+                else:
+                    await self._add_to_pool(conn)
+
+        except BaseException:
+            # Cancellation, KeyboardInterrupt etc.: return the connections not
+            # checked yet, including the one being checked, to the pool.
+            await self._return_connection_in_worker(*conns, from_getconn=True)
+            raise
 
     @staticmethod
     async def check_connection(conn: ACT) -> None:
@@ -711,13 +767,17 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
         conn._pool = self
 
         if self._configure:
-            await self._configure(conn)
-            if (status := conn.pgconn.transaction_status) != TransactionStatus.IDLE:
-                sname = TransactionStatus(status).name
-                raise e.ProgrammingError(
-                    f"connection left in status {sname} by configure function"
-                    f" {self._configure}: discarded"
-                )
+            try:
+                await self._configure(conn)
+                if (status := conn.pgconn.transaction_status) != TransactionStatus.IDLE:
+                    sname = TransactionStatus(status).name
+                    raise e.ProgrammingError(
+                        f"connection left in status {sname} by configure function"
+                        f" {self._configure}: discarded"
+                    )
+            except BaseException:
+                await self._close_connection(conn)
+                raise
 
         # Set an expiry date, with some randomness to avoid mass reconnection
         self._set_connection_expiry_date(conn)
@@ -796,7 +856,15 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
         """
         Return a connection to the pool after usage.
         """
-        await self._reset_connection(conn)
+        try:
+            await self._reset_connection(conn)
+        except BaseException:
+            # Interrupted (e.g. KeyboardInterrupt in rollback or in the reset
+            # callback): the connection would be lost. Replace it.
+            await self._close_connection(conn)
+            self.run_task(AddConnection(self))
+            raise
+
         if from_getconn:
             if conn.pgconn.transaction_status == TransactionStatus.UNKNOWN:
                 self._stats[self._CONNECTIONS_LOST] += 1
@@ -846,8 +914,8 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
 
         # Critical section: if there is a client waiting give it the connection
         # otherwise put it back into the pool.
-        async with self._lock:
-
+        await self._acquire_lock_for(conn)
+        try:
             # Check if the pool was closed by the time we arrived here. It is
             # unlikely but it doesn't seem impossible, if the worker was adding
             # this connection while the main process is closing the pool.
@@ -860,7 +928,7 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
                 # If there is a client waiting (which is still waiting and
                 # hasn't timed out), give it the connection and notify it.
 
-                if await self._waiting.popleft().set(conn):
+                if await self._give_to_waiting(self._waiting.popleft(), conn):
                     break
             else:
                 # No client waiting for a connection: put it back into the pool
@@ -869,6 +937,8 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
                 # waiter if the pool is full.
                 if self._pool_full_event and len(self._pool) >= self._min_size:
                     self._pool_full_event.set()
+        finally:
+            self._lock.release()
 
     async def _reset_connection(self, conn: ACT) -> None:
         """
@@ -915,6 +985,38 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
     async def _close_connection(self, conn: ACT) -> None:
         conn._pool = None
         await conn.close()
+
+    async def _acquire_lock_for(self, *conns: ACT) -> None:
+        """Acquire the pool lock to store connections not owned by anyone.
+
+        If waiting for the lock is interrupted (e.g. a cancelled `putconn()`),
+        the connections would be lost: close them and replace them.
+
+        The caller must release the lock.
+        """
+        try:
+            await self._lock.acquire()
+        except BaseException:
+            for conn in conns:
+                await self._close_connection(conn)
+                self.run_task(AddConnection(self))
+            raise
+
+    async def _give_to_waiting(self, pos: WaitingClient[ACT], conn: ACT) -> bool:
+        """Pass a connection to a client taken out of the queue, under lock.
+
+        Return `!True` if the client accepted it. If interrupted before the
+        client got it (e.g. cancelled waiting for the client lock), put the
+        client back in the queue and replace the connection.
+        """
+        try:
+            return await pos.set(conn)
+        except BaseException:
+            if pos.conn is not conn:
+                self._waiting.appendleft(pos)
+                await self._close_connection(conn)
+                self.run_task(AddConnection(self))
+            raise
 
     async def _shrink_pool(self) -> None:
         to_close: ACT | None = None
@@ -975,7 +1077,8 @@ class WaitingClient(Generic[ACT]):
                         self.error = PoolTimeout(
                             f"couldn't get a connection after {timeout:.2f} sec"
                         )
-                except CLIENT_EXCEPTIONS as ex:
+                except BaseException as ex:
+                    # Make set() fail, or the connection would be lost.
                     self.error = ex
 
         if self.error:
@@ -998,7 +1101,7 @@ class WaitingClient(Generic[ACT]):
             self._cond.notify_all()
             return True
 
-    async def fail(self, error: Exception) -> bool:
+    async def fail(self, error: BaseException) -> bool:
         """Signal the client that, alas, they won't have a connection today.
 
         Return True if the client has "accepted" the error, False otherwise
@@ -1034,10 +1137,15 @@ class MaintenanceTask(ABC):
         if not pool or pool.closed:
             # Pool is no more working. Quietly discard the operation.
             logger.debug("task run discarded: %s", self)
+            await self._discard()
             return
 
         logger.debug("task running in %s: %s", current_task_name(), self)
         await self._run(pool)
+
+    async def _discard(self) -> None:
+        """Release the resources of a task that will not run."""
+        pass
 
     async def tick(self) -> None:
         """Run the scheduled task.
@@ -1089,6 +1197,12 @@ class ReturnConnection(MaintenanceTask):
 
     async def _run(self, pool: AsyncConnectionPool[Any]) -> None:
         await pool._return_connection(self.conn, from_getconn=self.from_getconn)
+
+    async def _discard(self) -> None:
+        # The pool can't take the connection back: close it. Drop the pool
+        # reference first, otherwise close_returns=True would return it.
+        self.conn._pool = None
+        await self.conn.close()
 
 
 class ShrinkPool(MaintenanceTask):

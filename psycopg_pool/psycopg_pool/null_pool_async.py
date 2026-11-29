@@ -126,7 +126,8 @@ class AsyncNullConnectionPool(_BaseNullConnectionPool, AsyncConnectionPool[ACT])
         # Close the connection if no client is waiting for it, or if the pool
         # is closed. For extra refcare remove the pool reference from it.
         # Maintain the stats.
-        async with self._lock:
+        await self._acquire_lock_for(conn)
+        try:
             if not self._closed and self._waiting:
                 return False
 
@@ -136,6 +137,8 @@ class AsyncNullConnectionPool(_BaseNullConnectionPool, AsyncConnectionPool[ACT])
             await self._close_connection(conn)
             self._nconns -= 1
             return True
+        finally:
+            self._lock.release()
 
     async def resize(self, min_size: int, max_size: int | None = None) -> None:
         """Change the size of the pool during runtime.
@@ -163,11 +166,12 @@ class AsyncNullConnectionPool(_BaseNullConnectionPool, AsyncConnectionPool[ACT])
 
         # Critical section: if there is a client waiting give it the connection
         # otherwise put it back into the pool.
-        async with self._lock:
+        await self._acquire_lock_for(conn)
+        try:
             while self._waiting:
                 # If there is a client waiting (which is still waiting and
                 # hasn't timed out), give it the connection and notify it.
-                if await self._waiting.popleft().set(conn):
+                if await self._give_to_waiting(self._waiting.popleft(), conn):
                     break
             else:
                 # No client waiting for a connection: close the connection
@@ -181,3 +185,5 @@ class AsyncNullConnectionPool(_BaseNullConnectionPool, AsyncConnectionPool[ACT])
                 # waiter if the pool is ready.
                 if self._pool_full_event:
                     self._pool_full_event.set()
+        finally:
+            self._lock.release()
