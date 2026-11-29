@@ -18,7 +18,8 @@ from psycopg.rows import Row, TupleRow, class_row
 from .. import acompat
 from ..utils import assert_type, set_autocommit, skip_free_threaded
 from ..acompat import Event, gather, skip_async, sleep, spawn
-from .test_pool_common import delay_connection, ensure_closed, track_connections
+from .test_pool_common import block_worker, delay_connection, ensure_closed
+from .test_pool_common import track_connections
 
 try:
     import psycopg_pool as pool
@@ -945,30 +946,26 @@ def test_debug_deadlock(dsn):
 
 def test_reset_check_failed_close(dsn, monkeypatch):
     # A connection failing the check in getconn() is returned by a worker if
-    # reset is set: it must not be lost if the pool is closed in the meantime.
+    # reset is set: it must be closed if the pool closes in the meantime.
     monkeypatch.setattr(pool.base.AttemptWithBackoff, "INITIAL_DELAY", 0.1)
     monkeypatch.setattr(pool.base.AttemptWithBackoff, "DELAY_JITTER", 0.0)
     conns = track_connections(monkeypatch, pool.ConnectionPool)
-    checked = Event()
 
     def check(conn):
-        checked.set()
         raise Exception("check failed")
 
     def reset(conn):
         pass
 
-    def getter():
-        # PoolClosed if the getter retries before close() (in the sync test)
-        with pytest.raises((pool.PoolTimeout, pool.PoolClosed)):
-            p.getconn(timeout=0.2)
-
-    p = pool.ConnectionPool(dsn, min_size=1, check=check, reset=reset, open=False)
+    p = pool.ConnectionPool(
+        dsn, min_size=1, check=check, reset=reset, num_workers=1, open=False
+    )
     p.open(wait=True)
-    t = spawn(getter)
-    checked.wait()
-    p.close()
-    gather(t)
+    release = block_worker(monkeypatch, p)
+    with pytest.raises(pool.PoolTimeout):
+        p.getconn(timeout=0.2)
+    p.close(timeout=0.1)
+    release.set()
     ensure_closed(conns)
 
 
@@ -1000,10 +997,10 @@ def test_putconn_interrupted_rollback(dsn, monkeypatch):
     with pool.ConnectionPool(dsn, min_size=1, max_size=1) as p:
         conn = p.getconn()
         conn.execute("select 1")
-        monkeypatch.setattr(psycopg.Connection, "rollback", rollback)
-        with pytest.raises(KeyboardInterrupt):
-            p.putconn(conn)
-        monkeypatch.undo()
+        with monkeypatch.context() as m:
+            m.setattr(psycopg.Connection, "rollback", rollback)
+            with pytest.raises(KeyboardInterrupt):
+                p.putconn(conn)
 
         assert conn.closed
         with p.connection(timeout=1.0) as conn:
@@ -1029,7 +1026,7 @@ def test_check_interrupted(dsn, monkeypatch):
             p.check()
         monkeypatch.undo()
 
-        ensure_pool_size(p, 2)
+        p.wait(timeout=1.0)
         assert set(p._pool) == set(conns)
 
 
@@ -1102,7 +1099,7 @@ def test_check_interrupted_twice(dsn, monkeypatch):
         monkeypatch.undo()
 
         ensure_closed(conns)
-        ensure_pool_size(p, 2)
+        p.wait(timeout=1.0)
 
 
 def test_check_failed_closed(dsn, monkeypatch):
@@ -1124,16 +1121,7 @@ def test_check_failed_closed(dsn, monkeypatch):
         assert len(failed) == 2
         assert all((conn.closed for conn in failed))
         assert p.get_stats()["connections_lost"] == 2
-        ensure_pool_size(p, 2)
-
-
-def ensure_pool_size(p, size, timeout=1.0):
-    """Wait until the pool contains *size* connections."""
-    deadline = time() + timeout
-    while len(p._pool) < size:
-        if time() > deadline:
-            pytest.fail(f"pool size {len(p._pool)} after {timeout} sec")
-        sleep(0.01)
+        p.wait(timeout=1.0)
 
 
 @pytest.mark.slow

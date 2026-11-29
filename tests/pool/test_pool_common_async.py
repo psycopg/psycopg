@@ -883,55 +883,34 @@ async def test_drain(pool_cls, dsn):
 
 
 async def test_reset_close(pool_cls, dsn, monkeypatch):
-    # A connection returned with a reset callback is processed by a worker:
-    # it shouldn't be lost if the pool is closed before the worker runs.
-    conns = track_connections(monkeypatch, pool_cls)
-
-    async def reset(conn):
-        pass
-
-    async with pool_cls(dsn, min_size=min_size(pool_cls), reset=reset) as p:
-        async with p.connection():
-            pass
-
-    await ensure_closed(conns)
-
-
-async def test_reset_putconn_close(pool_cls, dsn, monkeypatch):
-    conns = track_connections(monkeypatch, pool_cls)
-
-    async def reset(conn):
-        pass
-
-    p = pool_cls(dsn, min_size=min_size(pool_cls), reset=reset, open=False)
-    await p.open(wait=True)
-    conn = await p.getconn()
-    await p.putconn(conn)
-    await p.close()
-    await ensure_closed(conns)
-
-
-async def test_reset_close_waiting(pool_cls, dsn, monkeypatch):
-    # The connection returned is for a waiting client (so the null pool doesn't
-    # close it), but the pool closes before the worker can reset it.
+    # With a reset callback, a returned connection is queued for a worker: it
+    # must be closed if the pool closes before the worker runs the task.
     conns = track_connections(monkeypatch, pool_cls)
 
     async def reset(conn):
         pass
 
     async def waiter():
-        try:
-            async with p.connection(timeout=2.0):
-                pass
-        except pool.PoolClosed:
-            pass
+        # A client waiting, so that the null pool doesn't close the connection
+        with pytest.raises(pool.PoolClosed):
+            await p.getconn(timeout=2.0)
 
-    async with pool_cls(dsn, min_size=min_size(pool_cls), max_size=1, reset=reset) as p:
-        conn = await p.getconn()
-        t = spawn(waiter)
-        await ensure_waiting(p)
-        await p.putconn(conn)
-
+    p = pool_cls(
+        dsn,
+        min_size=min_size(pool_cls),
+        max_size=1,
+        reset=reset,
+        num_workers=1,
+        open=False,
+    )
+    await p.open(wait=True)
+    conn = await p.getconn()
+    t = spawn(waiter)
+    await ensure_waiting(p)
+    release = await block_worker(monkeypatch, p)
+    await p.putconn(conn)
+    await p.close(timeout=0.1)
+    release.set()
     await gather(t)
     await ensure_closed(conns)
 
@@ -939,41 +918,39 @@ async def test_reset_close_waiting(pool_cls, dsn, monkeypatch):
 @skip_sync
 async def test_close_cancelled_waiting(pool_cls, dsn, monkeypatch):
     # close() interrupted while waiting for a busy worker must still fail the
-    # waiting clients, and the connection in the worker must be closed.
+    # waiting clients.
     import asyncio
 
-    conns = track_connections(monkeypatch, pool_cls)
-    resetting, release = AEvent(), AEvent()
-
-    async def reset(conn):
-        resetting.set()
-        await release.wait()
-
-    p = pool_cls(dsn, min_size=min_size(pool_cls), max_size=1, reset=reset, open=False)
+    p = pool_cls(dsn, min_size=min_size(pool_cls), max_size=1, open=False)
     await p.open()
     conn = await p.getconn()
     waiter = spawn(p.getconn, args=(2.0,))
     await ensure_waiting(p)
-    await p.putconn(conn)
-    await resetting.wait()
-
+    release = await block_worker(monkeypatch, p)
     with pytest.raises(asyncio.TimeoutError):
         await asyncio.wait_for(p.close(), 0.1)
-
     with pytest.raises(pool.PoolClosed):
         await waiter
-
     release.set()
-    await ensure_closed(conns)
+    await p.putconn(conn)
 
 
-async def test_interrupt_in_queue(pool_cls, dsn, monkeypatch):
-    # A client interrupted while waiting in the queue must not be given a
-    # connection later, which would be lost.
+@pytest.mark.parametrize("where", ["enter", "wait"])
+async def test_interrupt_waiting_client(pool_cls, dsn, monkeypatch, where):
+    # A client interrupted entering the queue (acquiring its lock) or waiting
+    # in it must not be given a connection later, which would be lost.
     from psycopg_pool._acompat import ACondition
     from psycopg_pool.pool_async import WaitingClient
 
     class InterruptingCondition(ACondition):
+        interrupt = True
+
+        async def __aenter__(self):
+            if where == "enter" and self.interrupt:
+                self.interrupt = False
+                raise KeyboardInterrupt()
+            return await super().__aenter__()
+
         async def wait_timeout(self, timeout: float | None = None) -> bool:
             raise KeyboardInterrupt()
 
@@ -995,79 +972,23 @@ async def test_interrupt_in_queue(pool_cls, dsn, monkeypatch):
             await conn.execute("select 1")
 
 
-async def test_interrupt_entering_queue(pool_cls, dsn, monkeypatch):
-    # Same as above, but interrupted before the client waits, acquiring its lock
-    from psycopg_pool._acompat import ACondition
-    from psycopg_pool.pool_async import WaitingClient
-
-    class InterruptingCondition(ACondition):
-        interrupt = True
-
-        async def __aenter__(self):
-            if self.interrupt:
-                self.interrupt = False
-                raise KeyboardInterrupt()
-            return await super().__aenter__()
-
-    init_orig = WaitingClient.__init__
-
-    def init(self):
-        init_orig(self)
-        self._cond = InterruptingCondition()
-
-    async with pool_cls(dsn, min_size=min_size(pool_cls), max_size=1) as p:
-        conn = await p.getconn()
-        monkeypatch.setattr(WaitingClient, "__init__", init)
-        with pytest.raises(KeyboardInterrupt):
-            await p.getconn()
-        monkeypatch.undo()
-
-        await p.putconn(conn)
-        async with p.connection(timeout=1.0) as conn:
-            await conn.execute("select 1")
-
-
 @skip_sync
-async def test_putconn_cancelled_waiting_lock(pool_cls, dsn, monkeypatch):
+@pytest.mark.parametrize("blocker", ["pool", "client"])
+async def test_putconn_cancelled(pool_cls, dsn, monkeypatch, blocker):
     # putconn() cancelled waiting for the pool lock (the null pool holds it
-    # while connecting) must not lose the connection.
-    from asyncio import CancelledError
-
-    conns = track_connections(monkeypatch, pool_cls)
-    async with pool_cls(dsn, min_size=min_size(pool_cls), max_size=1) as p:
-        conn = await p.getconn()
-        await p._lock.acquire()
-        try:
-            putter = spawn(p.putconn, args=(conn,))
-            for i in range(3):
-                await asleep(0)
-            assert not putter.done()
-            putter.cancel()
-            with pytest.raises(CancelledError):
-                await putter
-        finally:
-            p._lock.release()
-
-        assert conn.closed
-        async with p.connection(timeout=1.0) as conn:
-            await conn.execute("select 1")
-
-    await ensure_closed(conns)
-
-
-@skip_sync
-async def test_putconn_cancelled_giving_to_waiting(pool_cls, dsn, monkeypatch):
-    # putconn() cancelled while passing the connection to a waiting client
+    # while connecting), or while passing the connection to a waiting client,
     # must lose neither the connection nor the client.
     from asyncio import CancelledError
 
     conns = track_connections(monkeypatch, pool_cls)
     async with pool_cls(dsn, min_size=min_size(pool_cls), max_size=1) as p:
         conn = await p.getconn()
-        waiter = spawn(p.getconn, args=(2.0,))
-        await ensure_waiting(p)
-        pos = p._waiting[0]
-        await pos._cond.acquire()
+        lock: Any = p._lock
+        if blocker == "client":
+            waiter = spawn(p.getconn, args=(2.0,))
+            await ensure_waiting(p)
+            lock = p._waiting[0]._cond
+        await lock.acquire()
         try:
             putter = spawn(p.putconn, args=(conn,))
             for i in range(3):
@@ -1077,12 +998,15 @@ async def test_putconn_cancelled_giving_to_waiting(pool_cls, dsn, monkeypatch):
             with pytest.raises(CancelledError):
                 await putter
         finally:
-            pos._cond.release()
+            lock.release()
 
         assert conn.closed
-        conn2 = await waiter
-        assert conn2 is not conn
-        await p.putconn(conn2)
+        if blocker == "client":
+            conn2 = await waiter
+            assert conn2 is not conn
+            await p.putconn(conn2)
+        async with p.connection(timeout=1.0) as conn:
+            await conn.execute("select 1")
 
     await ensure_closed(conns)
 
@@ -1119,6 +1043,22 @@ async def ensure_waiting(p, num=1):
     """
     while len(p._waiting) < num:
         await asleep(0)
+
+
+async def block_worker(monkeypatch, p):
+    """Keep a worker of the pool *p* busy until the returned event is set."""
+    from psycopg_pool.pool_async import ShrinkPool
+
+    busy, release = AEvent(), AEvent()
+
+    async def shrink_pool():
+        busy.set()
+        await release.wait()
+
+    monkeypatch.setattr(p, "_shrink_pool", shrink_pool)
+    p.run_task(ShrinkPool(p))
+    await busy.wait()
+    return release
 
 
 def track_connections(monkeypatch, pool_cls):

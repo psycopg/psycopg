@@ -559,8 +559,7 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
                 connections = list(self._pool)
                 self._pool.clear()
 
-                # Take the workers out of the pool. Will stop them outside the
-                # lock
+                # Take the workers out of the pool. Will stop them outside the lock
                 workers = await self._signal_stop_worker()
 
             # Now that the flag _closed is set, getconn will fail immediately,
@@ -570,13 +569,11 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
             await agather(*workers, timeout=timeout)
 
         finally:
-            # Even if the wait was interrupted (e.g. close() was cancelled)
-            # close the connections that were still in the pool...
+            # Close the connections that were still in the pool
             for conn in connections:
                 await self._close_connection(conn)
 
-            # ...and signal to eventual clients in the queue that business is
-            # closed.
+            # Signal to eventual clients in the queue that business is closed.
             for pos in waiting:
                 await pos.fail(PoolClosed(f"the pool {self.name!r} is closed"))
 
@@ -646,8 +643,7 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
             while conns:
                 conn = conns.pop()
 
-                # Check for expired connections. Schedule the replacement before
-                # closing, so that an interruption can't skip it.
+                # Check for expired connections
                 if conn._expire_at <= monotonic():
                     logger.info("discarding expired connection %s", conn)
                     self.run_task(AddConnection(self))
@@ -667,7 +663,6 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
                     raise
                 else:
                     await self._add_to_pool(conn)
-
         except BaseException:
             # Cancellation, KeyboardInterrupt etc.: return the connections not
             # checked yet, including the one being checked, to the pool.
@@ -1146,7 +1141,6 @@ class MaintenanceTask(ABC):
 
     async def _discard(self) -> None:
         """Release the resources of a task that will not run."""
-        pass
 
     async def tick(self) -> None:
         """Run the scheduled task.
@@ -1200,8 +1194,7 @@ class ReturnConnection(MaintenanceTask):
         await pool._return_connection(self.conn, from_getconn=self.from_getconn)
 
     async def _discard(self) -> None:
-        # The pool can't take the connection back: close it. Drop the pool
-        # reference first, otherwise close_returns=True would return it.
+        # Drop the pool reference first, or close_returns=True would return it.
         self.conn._pool = None
         await self.conn.close()
 

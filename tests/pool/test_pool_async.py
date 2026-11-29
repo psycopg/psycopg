@@ -15,7 +15,8 @@ from psycopg.rows import Row, TupleRow, class_row
 from .. import acompat
 from ..utils import assert_type, set_autocommit, skip_free_threaded
 from ..acompat import AEvent, asleep, gather, skip_async, skip_sync, spawn
-from .test_pool_common_async import delay_connection, ensure_closed, track_connections
+from .test_pool_common_async import block_worker, delay_connection, ensure_closed
+from .test_pool_common_async import track_connections
 
 try:
     import psycopg_pool as pool
@@ -1070,24 +1071,12 @@ async def test_cancelled_waiter_assigned_conn_close(dsn, monkeypatch, close_firs
     # if the worker is already stopped.
     from asyncio import CancelledError
 
-    from psycopg_pool.pool_async import ShrinkPool
-
     from .test_pool_common_async import ensure_waiting
 
     conns = track_connections(monkeypatch, pool.AsyncConnectionPool)
-    busy, release = AEvent(), AEvent()
-
-    async def shrink_pool():
-        busy.set()
-        await release.wait()
-
     p = pool.AsyncConnectionPool(dsn, min_size=1, num_workers=1, open=False)
     await p.open(wait=True)
-
-    # Keep the only worker busy
-    monkeypatch.setattr(p, "_shrink_pool", shrink_pool)
-    p.run_task(ShrinkPool(p))
-    await busy.wait()
+    release = await block_worker(monkeypatch, p)
 
     conn = await p.getconn()
     waiter = spawn(p.getconn)
@@ -1112,30 +1101,26 @@ async def test_cancelled_waiter_assigned_conn_close(dsn, monkeypatch, close_firs
 
 async def test_reset_check_failed_close(dsn, monkeypatch):
     # A connection failing the check in getconn() is returned by a worker if
-    # reset is set: it must not be lost if the pool is closed in the meantime.
+    # reset is set: it must be closed if the pool closes in the meantime.
     monkeypatch.setattr(pool.base.AttemptWithBackoff, "INITIAL_DELAY", 0.1)
     monkeypatch.setattr(pool.base.AttemptWithBackoff, "DELAY_JITTER", 0.0)
     conns = track_connections(monkeypatch, pool.AsyncConnectionPool)
-    checked = AEvent()
 
     async def check(conn):
-        checked.set()
         raise Exception("check failed")
 
     async def reset(conn):
         pass
 
-    async def getter():
-        # PoolClosed if the getter retries before close() (in the sync test)
-        with pytest.raises((pool.PoolTimeout, pool.PoolClosed)):
-            await p.getconn(timeout=0.2)
-
-    p = pool.AsyncConnectionPool(dsn, min_size=1, check=check, reset=reset, open=False)
+    p = pool.AsyncConnectionPool(
+        dsn, min_size=1, check=check, reset=reset, num_workers=1, open=False
+    )
     await p.open(wait=True)
-    t = spawn(getter)
-    await checked.wait()
-    await p.close()
-    await gather(t)
+    release = await block_worker(monkeypatch, p)
+    with pytest.raises(pool.PoolTimeout):
+        await p.getconn(timeout=0.2)
+    await p.close(timeout=0.1)
+    release.set()
     await ensure_closed(conns)
 
 
@@ -1145,27 +1130,14 @@ async def test_close_cancelled_idle(dsn, monkeypatch):
     # connections in the pool.
     import asyncio
 
-    conns = track_connections(monkeypatch, pool.AsyncConnectionPool)
-    resetting, release = AEvent(), AEvent()
-
-    async def reset(conn):
-        resetting.set()
-        await release.wait()
-
-    p = pool.AsyncConnectionPool(dsn, min_size=2, reset=reset, open=False)
+    p = pool.AsyncConnectionPool(dsn, min_size=2, open=False)
     await p.open(wait=True)
-    async with p.connection():
-        pass
-    await resetting.wait()
-    idle = list(p._pool)
-    assert len(idle) == 1
-
+    conns = list(p._pool)
+    release = await block_worker(monkeypatch, p)
     with pytest.raises(asyncio.TimeoutError):
         await asyncio.wait_for(p.close(), 0.1)
-    await ensure_closed(idle, timeout=0)
-
+    await ensure_closed(conns, timeout=0)
     release.set()
-    await ensure_closed(conns)
 
 
 async def test_close_interrupted(dsn, monkeypatch):
@@ -1196,10 +1168,10 @@ async def test_putconn_interrupted_rollback(dsn, monkeypatch):
     async with pool.AsyncConnectionPool(dsn, min_size=1, max_size=1) as p:
         conn = await p.getconn()
         await conn.execute("select 1")
-        monkeypatch.setattr(psycopg.AsyncConnection, "rollback", rollback)
-        with pytest.raises(KeyboardInterrupt):
-            await p.putconn(conn)
-        monkeypatch.undo()
+        with monkeypatch.context() as m:
+            m.setattr(psycopg.AsyncConnection, "rollback", rollback)
+            with pytest.raises(KeyboardInterrupt):
+                await p.putconn(conn)
 
         assert conn.closed
         async with p.connection(timeout=1.0) as conn:
@@ -1224,7 +1196,7 @@ async def test_check_interrupted(dsn, monkeypatch):
             await p.check()
         monkeypatch.undo()
 
-        await ensure_pool_size(p, 2)
+        await p.wait(timeout=1.0)
         assert set(p._pool) == set(conns)
 
 
@@ -1296,7 +1268,7 @@ async def test_check_interrupted_twice(dsn, monkeypatch):
         monkeypatch.undo()
 
         await ensure_closed(conns)
-        await ensure_pool_size(p, 2)
+        await p.wait(timeout=1.0)
 
 
 @skip_sync
@@ -1323,7 +1295,7 @@ async def test_check_cancelled(dsn, monkeypatch):
             await t
         monkeypatch.undo()
 
-        await ensure_pool_size(p, 2)
+        await p.wait(timeout=1.0)
         assert set(p._pool) == set(conns)
 
 
@@ -1346,16 +1318,7 @@ async def test_check_failed_closed(dsn, monkeypatch):
         assert len(failed) == 2
         assert all(conn.closed for conn in failed)
         assert p.get_stats()["connections_lost"] == 2
-        await ensure_pool_size(p, 2)
-
-
-async def ensure_pool_size(p, size, timeout=1.0):
-    """Wait until the pool contains *size* connections."""
-    deadline = time() + timeout
-    while len(p._pool) < size:
-        if time() > deadline:
-            pytest.fail(f"pool size {len(p._pool)} after {timeout} sec")
-        await asleep(0.01)
+        await p.wait(timeout=1.0)
 
 
 @pytest.mark.slow

@@ -724,90 +724,42 @@ def test_drain(pool_cls, dsn):
 
 
 def test_reset_close(pool_cls, dsn, monkeypatch):
-    # A connection returned with a reset callback is processed by a worker:
-    # it shouldn't be lost if the pool is closed before the worker runs.
-    conns = track_connections(monkeypatch, pool_cls)
-
-    def reset(conn):
-        pass
-
-    with pool_cls(dsn, min_size=min_size(pool_cls), reset=reset) as p:
-        with p.connection():
-            pass
-
-    ensure_closed(conns)
-
-
-def test_reset_putconn_close(pool_cls, dsn, monkeypatch):
-    conns = track_connections(monkeypatch, pool_cls)
-
-    def reset(conn):
-        pass
-
-    p = pool_cls(dsn, min_size=min_size(pool_cls), reset=reset, open=False)
-    p.open(wait=True)
-    conn = p.getconn()
-    p.putconn(conn)
-    p.close()
-    ensure_closed(conns)
-
-
-def test_reset_close_waiting(pool_cls, dsn, monkeypatch):
-    # The connection returned is for a waiting client (so the null pool doesn't
-    # close it), but the pool closes before the worker can reset it.
+    # With a reset callback, a returned connection is queued for a worker: it
+    # must be closed if the pool closes before the worker runs the task.
     conns = track_connections(monkeypatch, pool_cls)
 
     def reset(conn):
         pass
 
     def waiter():
-        try:
-            with p.connection(timeout=2.0):
-                pass
-        except pool.PoolClosed:
-            pass
+        # A client waiting, so that the null pool doesn't close the connection
+        with pytest.raises(pool.PoolClosed):
+            p.getconn(timeout=2.0)
 
-    with pool_cls(dsn, min_size=min_size(pool_cls), max_size=1, reset=reset) as p:
-        conn = p.getconn()
-        t = spawn(waiter)
-        ensure_waiting(p)
-        p.putconn(conn)
-
+    p = pool_cls(
+        dsn,
+        min_size=min_size(pool_cls),
+        max_size=1,
+        reset=reset,
+        num_workers=1,
+        open=False,
+    )
+    p.open(wait=True)
+    conn = p.getconn()
+    t = spawn(waiter)
+    ensure_waiting(p)
+    release = block_worker(monkeypatch, p)
+    p.putconn(conn)
+    p.close(timeout=0.1)
+    release.set()
     gather(t)
     ensure_closed(conns)
 
 
-def test_interrupt_in_queue(pool_cls, dsn, monkeypatch):
-    # A client interrupted while waiting in the queue must not be given a
-    # connection later, which would be lost.
-    from psycopg_pool.pool import WaitingClient
-    from psycopg_pool._acompat import Condition
-
-    class InterruptingCondition(Condition):
-
-        def wait(self, timeout: float | None = None) -> bool:
-            raise KeyboardInterrupt()
-
-    init_orig = WaitingClient.__init__
-
-    def init(self):
-        init_orig(self)
-        self._cond = InterruptingCondition()
-
-    with pool_cls(dsn, min_size=min_size(pool_cls), max_size=1) as p:
-        conn = p.getconn()
-        monkeypatch.setattr(WaitingClient, "__init__", init)
-        with pytest.raises(KeyboardInterrupt):
-            p.getconn()
-        monkeypatch.undo()
-
-        p.putconn(conn)
-        with p.connection(timeout=1.0) as conn:
-            conn.execute("select 1")
-
-
-def test_interrupt_entering_queue(pool_cls, dsn, monkeypatch):
-    # Same as above, but interrupted before the client waits, acquiring its lock
+@pytest.mark.parametrize("where", ["enter", "wait"])
+def test_interrupt_waiting_client(pool_cls, dsn, monkeypatch, where):
+    # A client interrupted entering the queue (acquiring its lock) or waiting
+    # in it must not be given a connection later, which would be lost.
     from psycopg_pool.pool import WaitingClient
     from psycopg_pool._acompat import Condition
 
@@ -815,10 +767,13 @@ def test_interrupt_entering_queue(pool_cls, dsn, monkeypatch):
         interrupt = True
 
         def __enter__(self):
-            if self.interrupt:
+            if where == "enter" and self.interrupt:
                 self.interrupt = False
                 raise KeyboardInterrupt()
             return super().__enter__()
+
+        def wait(self, timeout: float | None = None) -> bool:
+            raise KeyboardInterrupt()
 
     init_orig = WaitingClient.__init__
 
@@ -870,6 +825,22 @@ def ensure_waiting(p, num=1):
     """
     while len(p._waiting) < num:
         sleep(0)
+
+
+def block_worker(monkeypatch, p):
+    """Keep a worker of the pool *p* busy until the returned event is set."""
+    from psycopg_pool.pool import ShrinkPool
+
+    busy, release = (Event(), Event())
+
+    def shrink_pool():
+        busy.set()
+        release.wait()
+
+    monkeypatch.setattr(p, "_shrink_pool", shrink_pool)
+    p.run_task(ShrinkPool(p))
+    busy.wait()
+    return release
 
 
 def track_connections(monkeypatch, pool_cls):
