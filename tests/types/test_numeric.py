@@ -16,7 +16,6 @@ from psycopg.types.numeric import DecimalBinaryDumper as PyDecimalBinaryDumper
 from psycopg.types.numeric import Float4, FloatLoader, Int2, Int4, Int8
 from psycopg.types.numeric import Int8BinaryDumper, Int8Dumper, Oid
 
-
 from ..fix_crdb import is_crdb, skip_crdb
 
 #
@@ -867,7 +866,6 @@ def test_decimal_binary_dumper_trailing_zeros(_psycopg_c, zeros_tail, exp, klass
         # correct zero detection
         "0.0" + "0" * 77,
         "-0.0" + "0" * 77,
-
         # postgres limits
         # max dscale = 16383
         "0." + "0" * 16382 + "1",  # smallest possible positive number in postgres
@@ -877,7 +875,6 @@ def test_decimal_binary_dumper_trailing_zeros(_psycopg_c, zeros_tail, exp, klass
         "9" * (32767 * 4),  # 131068x 9 equals 32767 blocks, max weight / ndigits
         "1e131071",  # max weight with one block 0001 and tons of zeros
         "9999e131068",  # max weight with one block 9999 and tons of zeros
-
         # fastpath algo edge cases
         "12345678",  # word_digits <= 8
         "123456789",  # word_digits > 8
