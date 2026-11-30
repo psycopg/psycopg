@@ -22,9 +22,10 @@ from decimal import Context, Decimal, DefaultContext
 
 from psycopg_c._psycopg cimport endian
 
+import warnings
+
 from psycopg import errors as e
 from psycopg._wrappers import Int2, Int4, Int8, IntNumeric
-import warnings
 
 
 cdef extern from *:
@@ -1012,12 +1013,16 @@ cdef inline void write_be64(uint8_t *buf, uint64_t val) noexcept nogil:
 
 
 cdef inline void write_8digits_be(uint8_t* dst, uint32_t val32) noexcept nogil:
-    cdef uint32_t be_val = endian.htobe32(((val32 // 10000U) << 16) | (val32 % 10000U))
+    cdef uint32_t be_val = endian.htobe32(
+        ((val32 // 10000U) << 16) | (val32 % 10000U)
+    )
     memcpy(dst, &be_val, 4)
 
 
 @cython.cdivision(True)
-cdef Py_ssize_t dump_decimal_to_numeric_binary_fast(obj, bytearray rv, Py_ssize_t offset) except -1:
+cdef Py_ssize_t dump_decimal_to_numeric_binary_fast(
+    obj, bytearray rv, Py_ssize_t offset
+) except -1:
     cdef mpd_t *dec = &(<PyDecObject *>obj).dec
     cdef uint8_t *out
     cdef uint8_t *digits_out
@@ -1048,7 +1053,7 @@ cdef Py_ssize_t dump_decimal_to_numeric_binary_fast(obj, bytearray rv, Py_ssize_
         # sign/flags: exp << 16
         # dscale:       0
         write_be64(
-            out, 
+            out,
             <uint64_t>(
                 NUMERIC_NAN if dec.flags & (MPD_NAN | MPD_SNAN)
                 else (NUMERIC_NINF if (dec.flags & MPD_NEG) else NUMERIC_PINF)

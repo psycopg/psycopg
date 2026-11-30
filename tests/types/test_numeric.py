@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 import enum
 import decimal
 from math import exp, isinf, isnan
@@ -11,10 +12,9 @@ import psycopg
 from psycopg import pq, sql
 from psycopg.abc import Buffer
 from psycopg.adapt import PyFormat, Transformer
+from psycopg.types.numeric import DecimalBinaryDumper as PyDecimalBinaryDumper
 from psycopg.types.numeric import Float4, FloatLoader, Int2, Int4, Int8
 from psycopg.types.numeric import Int8BinaryDumper, Int8Dumper, Oid
-import sys
-from psycopg.types.numeric import DecimalBinaryDumper as PyDecimalBinaryDumper
 
 
 from ..fix_crdb import is_crdb, skip_crdb
@@ -795,17 +795,22 @@ def test_fast_decimal_abi_supported(_psycopg_c):
 
 
 # fast path should be useable on inherited classes
-class Money(Decimal): pass
+class Money(Decimal):
+    pass
 
 
-@pytest.mark.parametrize("digits_len", [1, 2, 3, 4, 7, 8, 9, 15, 16, 18, 19, 20, 27, 28, 37, 38, 39, 57, 76, 77])
+@pytest.mark.parametrize(
+    "digits_len",
+    [1, 2, 3, 4, 7, 8, 9, 15, 16, 18, 19, 20, 27, 28, 37, 38, 39, 57, 76, 77]
+)
 @pytest.mark.parametrize("exp", [-9, -8, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 8, 9])
 @pytest.mark.parametrize("sign", ["", "-"])
 @pytest.mark.parametrize("klass", [Decimal, Money])
 def test_decimal_binary_dumper_exhaustive(_psycopg_c, digits_len, exp, sign, klass):
     pattern = "".join(str((i % 9) + 1) for i in range(digits_len))
     val = klass(f"{sign}{pattern}e{exp}")
-    assert bytes(_psycopg_c.DecimalBinaryDumper(klass).dump(val)) == bytes(PyDecimalBinaryDumper(klass).dump(val))
+    assert bytes(_psycopg_c.DecimalBinaryDumper(klass).dump(val)) == bytes(
+        PyDecimalBinaryDumper(klass).dump(val))
 
 
 @pytest.mark.parametrize("zeros_tail", [1, 2, 3, 4, 5, 8, 15, 19, 20, 25])
@@ -813,7 +818,8 @@ def test_decimal_binary_dumper_exhaustive(_psycopg_c, digits_len, exp, sign, kla
 @pytest.mark.parametrize("klass", [Decimal, Money])
 def test_decimal_binary_dumper_trailing_zeros(_psycopg_c, zeros_tail, exp, klass):
     val = klass(f"12345{'0' * zeros_tail}e{exp}")
-    assert bytes(_psycopg_c.DecimalBinaryDumper(klass).dump(val)) == bytes(PyDecimalBinaryDumper(klass).dump(val))
+    assert bytes(_psycopg_c.DecimalBinaryDumper(klass).dump(val)) == bytes(
+        PyDecimalBinaryDumper(klass).dump(val))
 
 
 @pytest.mark.parametrize(
@@ -821,47 +827,72 @@ def test_decimal_binary_dumper_trailing_zeros(_psycopg_c, zeros_tail, exp, klass
     [
         ### libmpdec
         # zero
-        "0", "-0", "0.00000", "-0.00000", "0e10", "0e-10",
+        "0",
+        "-0",
+        "0.00000",
+        "-0.00000",
+        "0e10",
+        "0e-10",
         # leading / trailing zero digits
-        "1", "-1", "10", "100", "1000", "10000", "100000",
-        "0.1", "0.01", "0.001", "0.0001", "0.00001",
-        "1e20", "1e-20", "1e100", "1e-100",
+        "1",
+        "-1",
+        "10",
+        "100",
+        "1000",
+        "10000",
+        "100000",
+        "0.1",
+        "0.01",
+        "0.001",
+        "0.0001",
+        "0.00001",
+        "1e20",
+        "1e-20",
+        "1e100",
+        "1e-100",
         # limb check
-        "9" * 19,          # one full limb
-        "9" * 38,          # 2 full limbs
-        "9" * 39,          # 2 full limbs + 1 digit
-        "9" * 77,          # 4 full limbs + 1 digit (heap allocation)
+        "9" * 19,  # one full limb
+        "9" * 38,  # 2 full limbs
+        "9" * 39,  # 2 full limbs + 1 digit
+        "9" * 77,  # 4 full limbs + 1 digit (heap allocation)
         # special values
-        "NaN", "-NaN", "sNaN", "-sNaN", "Infinity", "-Infinity",
+        "NaN",
+        "-NaN",
+        "sNaN",
+        "-sNaN",
+        "Infinity",
+        "-Infinity",
         # correct zero detection
-        '0.0' + '0'*77, '-0.0' + '0'*77,
+        '0.0' + '0' * 77,
+        '-0.0' + '0' * 77,
 
         ### postgres limits
         # max dscale = 16383
-        "0." + "0" * 16382 + "1",   # smallest possible positive number in postgres
-        "1." + "9" * 16383,         # max dscale with payload
-        "0." + "0" * 16383,         # zero with max dscale
+        "0." + "0" * 16382 + "1",  # smallest possible positive number in postgres
+        "1." + "9" * 16383,  # max dscale with payload
+        "0." + "0" * 16383,  # zero with max dscale
         # max weight = 32767, ndigits <= 32767
-        "9" * (32767 * 4),          # 131068x 9 equals 32767 blocks, max weight and max ndigits at once
-        "1e131071",                 # max weight with one block 0001 and tons of zeros
-        "9999e131068",              # max weight with one block 9999 and tons of zeros
+        "9" * (32767 * 4),  # 131068x 9 equals 32767 blocks, max weight / ndigits
+        "1e131071",  # max weight with one block 0001 and tons of zeros
+        "9999e131068",  # max weight with one block 9999 and tons of zeros
       
         ### fastpath algo edge cases
-        "12345678",             # word_digits <= 8
-        "123456789",            # word_digits > 8
-        "12345678.9",           # word_digits = 9, pad_right = 3
+        "12345678",  # word_digits <= 8
+        "123456789",  # word_digits > 8
+        "12345678.9",  # word_digits = 9, pad_right = 3
         "1234567890123456789",  # word_digits = 19, pad_right = 0
-        "123456789012345678.9", # word_digits = 19, pad_right = 3
+        "123456789012345678.9",  # word_digits = 19, pad_right = 3
         # multiple limbs with carry and trailing zeros
-        "1" + "0" * 37 + "1",               # 3 limbs with zeros in between
-        "1234567890123456789" + "0" * 19,   # 3 limbs, lowest all zero
-        "1.2300000000000000000000000000",   # trailing zeros across block borders
+        "1" + "0" * 37 + "1",  # 3 limbs with zeros in between
+        "1234567890123456789" + "0" * 19, # 3 limbs, lowest all zero
+        "1.2300000000000000000000000000", # trailing zeros across block borders
     ]
 )
 @pytest.mark.parametrize("klass", [Decimal, Money])
 def test_decimal_binary_dumper_edge_cases(_psycopg_c, num, klass):
     val = klass(f"{num}")
-    assert bytes(_psycopg_c.DecimalBinaryDumper(klass).dump(val)) == bytes(PyDecimalBinaryDumper(klass).dump(val))
+    assert bytes(_psycopg_c.DecimalBinaryDumper(klass).dump(val)) == bytes(
+        PyDecimalBinaryDumper(klass).dump(val))
 
 
 @pytest.mark.parametrize(
@@ -879,9 +910,9 @@ def test_decimal_binary_dumper_edge_cases(_psycopg_c, num, klass):
         "1e200000",
         # max_blocks / ndigits > 32767 (MAX_PGDIGITS = 32767 * 4 = 131068)
         # FIXME: fast path raises on these while fallback does not
-        #"9" * (32767 * 4 + 1),
-        #"1" + "0" * (32767 * 4),
-        #"1" + "0" * (32766 * 4) + ".1",
+        # "9" * (32767 * 4 + 1),
+        # "1" + "0" * (32767 * 4),
+        # "1" + "0" * (32766 * 4) + ".1",
     ],
 )
 @pytest.mark.parametrize("klass", [Decimal, Money])
