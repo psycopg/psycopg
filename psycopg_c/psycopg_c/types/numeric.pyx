@@ -133,7 +133,10 @@ cdef bint _decimal_abi_check() except -1:
         return False
     if getattr(mod, "Decimal", None) is not Decimal:
         return False
-    if not hasattr(mod, "__libmpdec_version__"):
+    if not (
+        hasattr(mod, "__libmpdec_version__") or
+        hasattr(mod, "LIBMPDEC_VERSION")
+    ):
         return False
 
     # spot size changes in Decimal object
