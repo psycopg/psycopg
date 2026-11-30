@@ -244,7 +244,7 @@ def fetch(pq.PGconn pgconn) -> PQGen[PGresult | None]:
         pgres = libpq.PQgetResult(pgconn_ptr)
     if pgres is NULL:
         return None
-    return pq.PGresult._from_ptr(pgres)
+    return pq.PGresult._from_ptr(pgres, pgconn)
 
 
 def pipeline_communicate(
@@ -300,7 +300,7 @@ def pipeline_communicate(
                     res = []
                 else:
                     status = libpq.PQresultStatus(pgres)
-                    r = pq.PGresult._from_ptr(pgres)
+                    r = pq.PGresult._from_ptr(pgres, pgconn)
                     if status == libpq.PGRES_PIPELINE_SYNC:
                         results.append([r])
                     elif (

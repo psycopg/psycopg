@@ -37,9 +37,10 @@ cdef class PGconn:
 
 cdef class PGresult:
     cdef libpq.PGresult* _pgresult_ptr
+    cdef PGconn _pgconn
 
     @staticmethod
-    cdef PGresult _from_ptr(libpq.PGresult *ptr)
+    cdef PGresult _from_ptr(libpq.PGresult *ptr, PGconn pgconn)
 
 
 cdef class PGcancelConn:
