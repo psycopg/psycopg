@@ -801,7 +801,7 @@ class Money(Decimal):
 
 @pytest.mark.parametrize(
     "digits_len",
-    [1, 2, 3, 4, 7, 8, 9, 15, 16, 18, 19, 20, 27, 28, 37, 38, 39, 57, 76, 77]
+    [1, 2, 3, 4, 7, 8, 9, 15, 16, 18, 19, 20, 27, 28, 37, 38, 39, 57, 76, 77],
 )
 @pytest.mark.parametrize("exp", [-9, -8, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 8, 9])
 @pytest.mark.parametrize("sign", ["", "-"])
@@ -810,7 +810,8 @@ def test_decimal_binary_dumper_exhaustive(_psycopg_c, digits_len, exp, sign, kla
     pattern = "".join(str((i % 9) + 1) for i in range(digits_len))
     val = klass(f"{sign}{pattern}e{exp}")
     assert bytes(_psycopg_c.DecimalBinaryDumper(klass).dump(val)) == bytes(
-        PyDecimalBinaryDumper(klass).dump(val))
+        PyDecimalBinaryDumper(klass).dump(val)
+    )
 
 
 @pytest.mark.parametrize("zeros_tail", [1, 2, 3, 4, 5, 8, 15, 19, 20, 25])
@@ -819,7 +820,8 @@ def test_decimal_binary_dumper_exhaustive(_psycopg_c, digits_len, exp, sign, kla
 def test_decimal_binary_dumper_trailing_zeros(_psycopg_c, zeros_tail, exp, klass):
     val = klass(f"12345{'0' * zeros_tail}e{exp}")
     assert bytes(_psycopg_c.DecimalBinaryDumper(klass).dump(val)) == bytes(
-        PyDecimalBinaryDumper(klass).dump(val))
+        PyDecimalBinaryDumper(klass).dump(val)
+    )
 
 
 @pytest.mark.parametrize(
@@ -863,8 +865,8 @@ def test_decimal_binary_dumper_trailing_zeros(_psycopg_c, zeros_tail, exp, klass
         "Infinity",
         "-Infinity",
         # correct zero detection
-        '0.0' + '0' * 77,
-        '-0.0' + '0' * 77,
+        "0.0" + "0" * 77,
+        "-0.0" + "0" * 77,
 
         ### postgres limits
         # max dscale = 16383
@@ -886,13 +888,14 @@ def test_decimal_binary_dumper_trailing_zeros(_psycopg_c, zeros_tail, exp, klass
         "1" + "0" * 37 + "1",  # 3 limbs with zeros in between
         "1234567890123456789" + "0" * 19, # 3 limbs, lowest all zero
         "1.2300000000000000000000000000", # trailing zeros across block borders
-    ]
+    ],
 )
 @pytest.mark.parametrize("klass", [Decimal, Money])
 def test_decimal_binary_dumper_edge_cases(_psycopg_c, num, klass):
     val = klass(f"{num}")
     assert bytes(_psycopg_c.DecimalBinaryDumper(klass).dump(val)) == bytes(
-        PyDecimalBinaryDumper(klass).dump(val))
+        PyDecimalBinaryDumper(klass).dump(val)
+    )
 
 
 @pytest.mark.parametrize(
