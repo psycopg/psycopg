@@ -793,7 +793,7 @@ def test_fast_decimal_abi_supported(_psycopg_c):
         assert _psycopg_c._USE_FAST_DECIMAL is True
 
 
-# fast path should be useable on inherited classes
+# fast path should be usable on inherited classes
 class Money(Decimal):
     pass
 
