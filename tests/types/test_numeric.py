@@ -827,7 +827,7 @@ def test_decimal_binary_dumper_trailing_zeros(_psycopg_c, zeros_tail, exp, klass
 @pytest.mark.parametrize(
     "num",
     [
-        ### libmpdec
+        # libmpdec
         # zero
         "0",
         "-0",
@@ -868,7 +868,7 @@ def test_decimal_binary_dumper_trailing_zeros(_psycopg_c, zeros_tail, exp, klass
         "0.0" + "0" * 77,
         "-0.0" + "0" * 77,
 
-        ### postgres limits
+        # postgres limits
         # max dscale = 16383
         "0." + "0" * 16382 + "1",  # smallest possible positive number in postgres
         "1." + "9" * 16383,  # max dscale with payload
@@ -877,8 +877,8 @@ def test_decimal_binary_dumper_trailing_zeros(_psycopg_c, zeros_tail, exp, klass
         "9" * (32767 * 4),  # 131068x 9 equals 32767 blocks, max weight / ndigits
         "1e131071",  # max weight with one block 0001 and tons of zeros
         "9999e131068",  # max weight with one block 9999 and tons of zeros
-      
-        ### fastpath algo edge cases
+
+        # fastpath algo edge cases
         "12345678",  # word_digits <= 8
         "123456789",  # word_digits > 8
         "12345678.9",  # word_digits = 9, pad_right = 3
@@ -886,8 +886,8 @@ def test_decimal_binary_dumper_trailing_zeros(_psycopg_c, zeros_tail, exp, klass
         "123456789012345678.9",  # word_digits = 19, pad_right = 3
         # multiple limbs with carry and trailing zeros
         "1" + "0" * 37 + "1",  # 3 limbs with zeros in between
-        "1234567890123456789" + "0" * 19, # 3 limbs, lowest all zero
-        "1.2300000000000000000000000000", # trailing zeros across block borders
+        "1234567890123456789" + "0" * 19,  # 3 limbs, lowest all zero
+        "1.2300000000000000000000000000",  # trailing zeros across block borders
     ],
 )
 @pytest.mark.parametrize("klass", [Decimal, Money])
@@ -907,7 +907,7 @@ def test_decimal_binary_dumper_edge_cases(_psycopg_c, num, klass):
         "0." + "0" * 16384,
         "1e-16384",
         "0e-16384",
-        # weight > 32767 (MAX_WEIGHT); weight = ((exp - pad_right) >> 2) + (max_blocks - 1)
+        # weight > 32767 (MAX_WEIGHT); ((exp - pad_right) >> 2) + (max_blocks - 1)
         "1e131072",
         "-1e131072",
         "1e200000",
