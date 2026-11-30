@@ -62,7 +62,7 @@ def notice_receiver(arg: c_void_p, result_ptr: impl.PGresult_struct) -> None:
     if not (pgconn and pgconn.notice_handler):
         return
 
-    res = PGresult(result_ptr)
+    res = PGresult(result_ptr, pgconn)
     try:
         pgconn.notice_handler(res)
     except Exception as exc:
@@ -477,7 +477,7 @@ class PGconn:
             raise e.OperationalError(
                 f"executing query failed: {self.get_error_message()}"
             )
-        return PGresult(rv)
+        return PGresult(rv, self)
 
     def send_query(self, command: bytes) -> None:
         """Submit a command to the server without waiting for the result.
@@ -531,7 +531,7 @@ class PGconn:
             raise e.OperationalError(
                 f"executing query failed: {self.get_error_message()}"
             )
-        return PGresult(rv)
+        return PGresult(rv, self)
 
     def send_query_params(
         self,
@@ -722,7 +722,7 @@ class PGconn:
             raise e.OperationalError(
                 f"preparing query failed: {self.get_error_message()}"
             )
-        return PGresult(rv)
+        return PGresult(rv, self)
 
     def exec_prepared(
         self,
@@ -788,7 +788,7 @@ class PGconn:
             raise e.OperationalError(
                 f"executing prepared query failed: {self.get_error_message()}"
             )
-        return PGresult(rv)
+        return PGresult(rv, self)
 
     def describe_prepared(self, name: bytes) -> PGresult:
         """Obtain information about a prepared statement and wait for the result.
@@ -808,7 +808,7 @@ class PGconn:
             raise e.OperationalError(
                 f"describe prepared failed: {self.get_error_message()}"
             )
-        return PGresult(rv)
+        return PGresult(rv, self)
 
     def send_describe_prepared(self, name: bytes) -> None:
         """Obtain information about a prepared statement without waiting for the
@@ -845,7 +845,7 @@ class PGconn:
             raise e.OperationalError(
                 f"describe portal failed: {self.get_error_message()}"
             )
-        return PGresult(rv)
+        return PGresult(rv, self)
 
     def send_describe_portal(self, name: bytes) -> None:
         """Obtain information about a portal without waiting for the result.
@@ -884,7 +884,7 @@ class PGconn:
             raise e.OperationalError(
                 f"close prepared failed: {self.get_error_message()}"
             )
-        return PGresult(rv)
+        return PGresult(rv, self)
 
     def send_close_prepared(self, name: bytes) -> None:
         """Close a prepared statement without waiting for completion.
@@ -922,7 +922,7 @@ class PGconn:
         self._ensure_pgconn()
         if not (rv := impl.PQclosePortal(self._pgconn_ptr, name)):
             raise e.OperationalError(f"close portal failed: {self.get_error_message()}")
-        return PGresult(rv)
+        return PGresult(rv, self)
 
     def send_close_portal(self, name: bytes) -> None:
         """Close a portal without waiting for completion.
@@ -955,7 +955,7 @@ class PGconn:
         See :pq:`PQgetResult()` for details.
         """
         rv = impl.PQgetResult(self._pgconn_ptr)
-        return PGresult(rv) if rv else None
+        return PGresult(rv, self) if rv else None
 
     def consume_input(self) -> None:
         """Read the data available from the server, if any.
@@ -1222,7 +1222,7 @@ class PGconn:
         """
         if not (rv := impl.PQmakeEmptyPGresult(self._pgconn_ptr, exec_status)):
             raise MemoryError("couldn't allocate empty PGresult")
-        return PGresult(rv)
+        return PGresult(rv, self)
 
     @property
     def pipeline_status(self) -> int:
@@ -1310,10 +1310,15 @@ class PGresult:
     Python representation of a libpq result.
     """
 
-    __slots__ = ("_pgresult_ptr",)
+    __slots__ = ("_pgresult_ptr", "_pgconn")
 
-    def __init__(self, pgresult_ptr: impl.PGresult_struct):
+    def __init__(
+        self, pgresult_ptr: impl.PGresult_struct, pgconn: PGconn | None = None
+    ):
         self._pgresult_ptr: impl.PGresult_struct | None = pgresult_ptr
+        # libpq copies the conn's notice receiver into the result, and it has
+        # a pointer into the PGconn as argument: make sure it doesn't dangle.
+        self._pgconn = pgconn
 
     def __del__(self) -> None:
         self.clear()

@@ -296,7 +296,7 @@ cdef class PGconn:
         if pgresult is NULL:
             raise e.OperationalError(
                 f"executing query failed: {self.get_error_message()}")
-        return PGresult._from_ptr(pgresult)
+        return PGresult._from_ptr(pgresult, self)
 
     def send_query(self, const char *command) -> None:
         cdef int rv
@@ -339,7 +339,7 @@ cdef class PGconn:
         if pgresult is NULL:
             raise e.OperationalError(
                 f"executing query failed: {self.get_error_message()}")
-        return PGresult._from_ptr(pgresult)
+        return PGresult._from_ptr(pgresult, self)
 
     def send_query_params(
         self,
@@ -467,7 +467,7 @@ cdef class PGconn:
         if rv is NULL:
             raise e.OperationalError(
                 f"preparing query failed: {self.get_error_message()}")
-        return PGresult._from_ptr(rv)
+        return PGresult._from_ptr(rv, self)
 
     def exec_prepared(
         self,
@@ -499,7 +499,7 @@ cdef class PGconn:
             raise e.OperationalError(
                 f"executing prepared query failed: {self.get_error_message()}"
             )
-        return PGresult._from_ptr(rv)
+        return PGresult._from_ptr(rv, self)
 
     def describe_prepared(self, const char *name) -> PGresult:
         cdef libpq.PGresult *rv = <libpq.PGresult *>_call_libpq_with_param(
@@ -508,7 +508,7 @@ cdef class PGconn:
             raise e.OperationalError(
                 f"describe prepared failed: {self.get_error_message()}"
             )
-        return PGresult._from_ptr(rv)
+        return PGresult._from_ptr(rv, self)
 
     def send_describe_prepared(self, const char *name) -> None:
         cdef int rv = _call_libpq_int_with_param(
@@ -525,7 +525,7 @@ cdef class PGconn:
             raise e.OperationalError(
                 f"describe prepared failed: {self.get_error_message()}"
             )
-        return PGresult._from_ptr(rv)
+        return PGresult._from_ptr(rv, self)
 
     def send_describe_portal(self, const char *name) -> None:
         cdef int rv = _call_libpq_int_with_param(
@@ -548,7 +548,7 @@ cdef class PGconn:
             raise e.OperationalError(
                 f"close prepared failed: {self.get_error_message()}"
             )
-        return PGresult._from_ptr(rv)
+        return PGresult._from_ptr(rv, self)
 
     def send_close_prepared(self, const char *name) -> None:
         _check_supported("PQsendClosePrepared", 170000)
@@ -577,7 +577,7 @@ cdef class PGconn:
             raise e.OperationalError(
                 f"close prepared failed: {self.get_error_message()}"
             )
-        return PGresult._from_ptr(rv)
+        return PGresult._from_ptr(rv, self)
 
     def send_close_portal(self, const char *name) -> None:
         _check_supported("PQsendClosePortal", 170000)
@@ -599,7 +599,7 @@ cdef class PGconn:
             pgresult = libpq.PQgetResult(self._pgconn_ptr)
         if pgresult is NULL:
             return None
-        return PGresult._from_ptr(pgresult)
+        return PGresult._from_ptr(pgresult, self)
 
     def consume_input(self) -> None:
         cdef int rv
@@ -785,7 +785,7 @@ cdef class PGconn:
                 self._pgconn_ptr, <libpq.ExecStatusType>exec_status)
         if not rv:
             raise MemoryError("couldn't allocate empty PGresult")
-        return PGresult._from_ptr(rv)
+        return PGresult._from_ptr(rv, self)
 
     @property
     def pipeline_status(self) -> int:
@@ -912,7 +912,7 @@ cdef void notice_receiver(void *arg, const libpq.PGresult *res_ptr) noexcept wit
     if pgconn.notice_handler is None:
         return
 
-    cdef PGresult res = PGresult._from_ptr(<libpq.PGresult *>res_ptr)
+    cdef PGresult res = PGresult._from_ptr(<libpq.PGresult *>res_ptr, pgconn)
     try:
         pgconn.notice_handler(res)
     except Exception as e:

@@ -17,9 +17,12 @@ cdef class PGresult:
         self._pgresult_ptr = NULL
 
     @staticmethod
-    cdef PGresult _from_ptr(libpq.PGresult *ptr):
+    cdef PGresult _from_ptr(libpq.PGresult *ptr, PGconn pgconn):
         cdef PGresult rv = PGresult.__new__(PGresult)
         rv._pgresult_ptr = ptr
+        # libpq copies the conn's notice receiver into the result, and it has
+        # a pointer to the PGconn as argument: make sure it doesn't dangle.
+        rv._pgconn = pgconn
         return rv
 
     def __dealloc__(self) -> None:
