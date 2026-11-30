@@ -808,9 +808,9 @@ class Money(Decimal):
 def test_decimal_binary_dumper_exhaustive(_psycopg_c, digits_len, exp, sign, klass):
     pattern = "".join(str((i % 9) + 1) for i in range(digits_len))
     val = klass(f"{sign}{pattern}e{exp}")
-    assert bytes(_psycopg_c.DecimalBinaryDumper(klass).dump(val)) == bytes(
-        PyDecimalBinaryDumper(klass).dump(val)
-    )
+    cval = _psycopg_c.DecimalBinaryDumper(klass).dump(val)
+    pyval = PyDecimalBinaryDumper(klass).dump(val) or bytes()
+    assert bytes(cval) == bytes(pyval)
 
 
 @pytest.mark.parametrize("zeros_tail", [1, 2, 3, 4, 5, 8, 15, 19, 20, 25])
@@ -818,9 +818,9 @@ def test_decimal_binary_dumper_exhaustive(_psycopg_c, digits_len, exp, sign, kla
 @pytest.mark.parametrize("klass", [Decimal, Money])
 def test_decimal_binary_dumper_trailing_zeros(_psycopg_c, zeros_tail, exp, klass):
     val = klass(f"12345{'0' * zeros_tail}e{exp}")
-    assert bytes(_psycopg_c.DecimalBinaryDumper(klass).dump(val)) == bytes(
-        PyDecimalBinaryDumper(klass).dump(val)
-    )
+    cval = _psycopg_c.DecimalBinaryDumper(klass).dump(val)
+    pyval = PyDecimalBinaryDumper(klass).dump(val) or bytes()
+    assert bytes(cval) == bytes(pyval)
 
 
 @pytest.mark.parametrize(
@@ -890,9 +890,9 @@ def test_decimal_binary_dumper_trailing_zeros(_psycopg_c, zeros_tail, exp, klass
 @pytest.mark.parametrize("klass", [Decimal, Money])
 def test_decimal_binary_dumper_edge_cases(_psycopg_c, num, klass):
     val = klass(f"{num}")
-    assert bytes(_psycopg_c.DecimalBinaryDumper(klass).dump(val)) == bytes(
-        PyDecimalBinaryDumper(klass).dump(val)
-    )
+    cval = _psycopg_c.DecimalBinaryDumper(klass).dump(val)
+    pyval = PyDecimalBinaryDumper(klass).dump(val) or bytes()
+    assert bytes(cval) == bytes(pyval)
 
 
 @pytest.mark.parametrize(
