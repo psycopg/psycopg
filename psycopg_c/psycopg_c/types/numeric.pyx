@@ -127,23 +127,19 @@ cdef bint _decimal_abi_check() except -1:
     # only 64 bit is modelled in fast path
     if sizeof(size_t) != 8 or sizeof(mpd_uint_t) != 8:
         return False
-    print(11)
+
     # check whether _decimal is loaded and not something else
     cdef object mod = sys.modules.get("_decimal")
     if mod is None:
         return False
-    print(22)
     if getattr(mod, "Decimal", None) is not Decimal:
         return False
-    print(33)
     if not hasattr(mod, "__libmpdec_version__"):
         return False
-    print(44)
 
     # spot size changes in Decimal object
     if Decimal.__basicsize__ != sizeof(PyDecObject):
         return False
-    print(55)
 
     # canary 1: multi limb number with sign and exp
     # data[0] lower 19 digits: 4567890123456789012
@@ -161,24 +157,20 @@ cdef bint _decimal_abi_check() except -1:
         dec.data[1] != 123ULL
     ):
         return False
-    print(66)
 
     # canary 2: special values NaN, sNaN, -Infinity to check correct bit positions
     probe = Decimal("NaN")
     dec = &(<PyDecObject *>probe).dec
     if (dec.flags & MPD_SPECIAL) != MPD_NAN:
         return False
-    print(77)
     probe = Decimal("sNaN")
     dec = &(<PyDecObject *>probe).dec
     if (dec.flags & MPD_SPECIAL) != MPD_SNAN:
         return False
-    print(88)
     probe = Decimal("-Infinity")
     dec = &(<PyDecObject *>probe).dec
     if (dec.flags & (MPD_SPECIAL | MPD_NEG)) != (MPD_INF | MPD_NEG):
         return False
-    print(99)
 
     # canary 3: 6 full 19-digit limbs (114 digits, heap allocated)
     # tests limb size, limb padding and limb order
