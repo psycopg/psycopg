@@ -23,6 +23,7 @@ Psycopg 3.3.10 (unreleased)
 - Add loaders for the PostgreSQL 19 :sql:`oid8` data type (:ticket:`#1510`).
 - Fix possible segfault calling `pq.PGresult` methods with invalid arguments
   after the connection that created the result was closed (:ticket:`#1511`).
+- Speed up concurrent connections by reducing GIL contention (:ticket:`#1516`).
 - Fix connection refused on Windows reported as a timeout, after waiting for
   the whole `!connect_timeout` (:ticket:`#1519`).
 
