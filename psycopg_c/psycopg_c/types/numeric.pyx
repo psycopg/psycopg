@@ -15,7 +15,7 @@ from cpython.long cimport PyLong_FromLongLong, PyLong_FromString
 from cpython.long cimport PyLong_FromUnsignedLong, PyLong_FromUnsignedLongLong
 from cpython.bytes cimport PyBytes_AS_STRING, PyBytes_AsStringAndSize
 from cpython.float cimport PyFloat_AsDouble, PyFloat_FromDouble
-from cpython.object cimport PyTypeObject, PyObject_TypeCheck
+from cpython.object cimport PyObject_TypeCheck, PyTypeObject
 from cpython.unicode cimport PyUnicode_DecodeUTF8
 
 import sys
