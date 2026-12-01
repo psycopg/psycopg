@@ -793,6 +793,15 @@ def test_fast_decimal_abi_supported(_psycopg_c):
         assert _psycopg_c._USE_FAST_DECIMAL is True
 
 
+@pytest.fixture(params=["fast", "slow"])
+def decimal_dumper_cls(_psycopg_c, request):
+    if request.param == "slow":
+        return _psycopg_c._SlowDecimalBinaryDumper
+    if not _psycopg_c._USE_FAST_DECIMAL:
+        pytest.skip("fast decimal dumper not available")
+    return _psycopg_c._FastDecimalBinaryDumper
+
+
 # fast path should be usable on inherited classes
 class Money(Decimal):
     pass
@@ -805,10 +814,10 @@ class Money(Decimal):
 @pytest.mark.parametrize("exp", [-9, -8, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 8, 9])
 @pytest.mark.parametrize("sign", ["", "-"])
 @pytest.mark.parametrize("klass", [Decimal, Money])
-def test_decimal_binary_dumper_exhaustive(_psycopg_c, digits_len, exp, sign, klass):
+def test_decimal_binary_dumper_exhaustive(decimal_dumper_cls, digits_len, exp, sign, klass):
     pattern = "".join(str((i % 9) + 1) for i in range(digits_len))
     val = klass(f"{sign}{pattern}e{exp}")
-    cval = _psycopg_c.DecimalBinaryDumper(klass).dump(val)
+    cval = decimal_dumper_cls(klass).dump(val)
     pyval = PyDecimalBinaryDumper(klass).dump(val) or bytes()
     assert bytes(cval) == bytes(pyval)
 
@@ -816,9 +825,9 @@ def test_decimal_binary_dumper_exhaustive(_psycopg_c, digits_len, exp, sign, kla
 @pytest.mark.parametrize("zeros_tail", [1, 2, 3, 4, 5, 8, 15, 19, 20, 25])
 @pytest.mark.parametrize("exp", [-8, -3, -2, -1, 0, 1, 2, 3, 8])
 @pytest.mark.parametrize("klass", [Decimal, Money])
-def test_decimal_binary_dumper_trailing_zeros(_psycopg_c, zeros_tail, exp, klass):
+def test_decimal_binary_dumper_trailing_zeros(decimal_dumper_cls, zeros_tail, exp, klass):
     val = klass(f"12345{'0' * zeros_tail}e{exp}")
-    cval = _psycopg_c.DecimalBinaryDumper(klass).dump(val)
+    cval = decimal_dumper_cls(klass).dump(val)
     pyval = PyDecimalBinaryDumper(klass).dump(val) or bytes()
     assert bytes(cval) == bytes(pyval)
 
@@ -892,9 +901,9 @@ def test_decimal_binary_dumper_trailing_zeros(_psycopg_c, zeros_tail, exp, klass
     ],
 )
 @pytest.mark.parametrize("klass", [Decimal, Money])
-def test_decimal_binary_dumper_edge_cases(_psycopg_c, num, klass):
+def test_decimal_binary_dumper_edge_cases(decimal_dumper_cls, num, klass):
     val = klass(f"{num}")
-    cval = _psycopg_c.DecimalBinaryDumper(klass).dump(val)
+    cval = decimal_dumper_cls(klass).dump(val)
     pyval = PyDecimalBinaryDumper(klass).dump(val) or bytes()
     assert bytes(cval) == bytes(pyval)
 
@@ -917,7 +926,9 @@ def test_decimal_binary_dumper_edge_cases(_psycopg_c, num, klass):
     ],
 )
 @pytest.mark.parametrize("klass", [Decimal, Money])
-def test_decimal_binary_dumper_out_of_range(_psycopg_c, num, klass):
+def test_decimal_binary_dumper_out_of_range(decimal_dumper_cls, num, klass):
     val = klass(num)
     with pytest.raises(psycopg.DataError):
-        _psycopg_c.DecimalBinaryDumper(klass).dump(val)
+        decimal_dumper_cls(klass).dump(val)
+    with pytest.raises(psycopg.DataError):
+        PyDecimalBinaryDumper(klass).dump(val)
