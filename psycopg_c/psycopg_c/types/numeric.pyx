@@ -756,7 +756,7 @@ cdef class _FastDecimalBinaryDumper(CDumper):
 
     def __cinit__(self, cls, context: AdaptContext | None = None):
         if not _use_fast_decimal:
-            raise RuntimeError("_FastDecimalBinaryDumper is not supported on this runtime")
+            raise RuntimeError("_FastDecimalBinaryDumper is not supported")
 
     cdef Py_ssize_t cdump(self, obj, bytearray rv, Py_ssize_t offset) except -1:
         if not PyObject_TypeCheck(obj, PyDec_Type):
@@ -821,7 +821,7 @@ cdef class _FastNumericBinaryDumper(_MixedNumericDumper):
 
     def __cinit__(self, cls, context: AdaptContext | None = None):
         if not _use_fast_decimal:
-            raise RuntimeError("_FastNumericBinaryDumper is not supported on this runtime")
+            raise RuntimeError("_FastNumericBinaryDumper is not supported")
 
     cdef Py_ssize_t cdump(self, obj, bytearray rv, Py_ssize_t offset) except -1:
         if PyObject_TypeCheck(obj, PyDec_Type):
