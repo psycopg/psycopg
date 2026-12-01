@@ -871,8 +871,12 @@ def test_decimal_binary_dumper_trailing_zeros(_psycopg_c, zeros_tail, exp, klass
         "0." + "0" * 16382 + "1",  # smallest possible positive number in postgres
         "1." + "9" * 16383,  # max dscale with payload
         "0." + "0" * 16383,  # zero with max dscale
-        # max weight = 32767, ndigits <= 32767
-        "9" * (32767 * 4),  # 131068x 9 equals 32767 blocks, max weight / ndigits
+        # max weight = 32767, ndigits up to 32768 (before decimal point) + fractional digits
+        "9" * (32768 * 4),  # 131072 nines -> 32768 blocks, weight = 32767 (max integer)
+        "9" * (32767 * 4 + 1),  # 131069 nines -> 32768 blocks, weight = 32767
+        "1" + "0" * (32767 * 4),  # 131069 digits, trimmed to 1 block, weight = 32767
+        "1" + "0" * (32766 * 4) + ".1",  # 32768 blocks across decimal point
+        "9" * (32768 * 4) + "." + "9" * 16383,  # absolute max precision (36864 blocks)
         "1e131071",  # max weight with one block 0001 and tons of zeros
         "9999e131068",  # max weight with one block 9999 and tons of zeros
         # fastpath algo edge cases
@@ -904,15 +908,12 @@ def test_decimal_binary_dumper_edge_cases(_psycopg_c, num, klass):
         "0." + "0" * 16384,
         "1e-16384",
         "0e-16384",
-        # weight > 32767 (MAX_WEIGHT); ((exp - pad_right) >> 2) + (max_blocks - 1)
+        # weight > 32767 (MAX_WEIGHT); >131072 digits before decimal point
         "1e131072",
         "-1e131072",
         "1e200000",
-        # max_blocks / ndigits > 32767 (MAX_PGDIGITS = 32767 * 4 = 131068)
-        # FIXME: fast path raises on these while fallback does not
-        # "9" * (32767 * 4 + 1),
-        # "1" + "0" * (32767 * 4),
-        # "1" + "0" * (32766 * 4) + ".1",
+        "9" * (32768 * 4 + 1),  # 131073 nines -> weight = 32768 (overflow)
+        "1" + "0" * (32768 * 4),  # 10**131072 -> weight = 32768 (overflow)
     ],
 )
 @pytest.mark.parametrize("klass", [Decimal, Money])

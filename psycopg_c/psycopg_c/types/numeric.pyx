@@ -1084,7 +1084,7 @@ cdef Py_ssize_t dump_decimal_to_numeric_binary_fast(
     pad_right = <int>(dec.exp & 3)
     max_blocks = (dec.digits + pad_right + 3) >> 2
     weight = ((dec.exp - pad_right) >> 2) + (max_blocks - 1)
-    if not (-32768 <= weight <= MAX_WEIGHT) or max_blocks > MAX_WEIGHT:
+    if not (-32768 <= weight <= MAX_WEIGHT):
         raise e.DataError(
             "decimal too large for PostgreSQL numeric binary format"
             f" (maximum {MAX_PGDIGITS} base-10000 digits)"
