@@ -871,7 +871,7 @@ def test_decimal_binary_dumper_trailing_zeros(_psycopg_c, zeros_tail, exp, klass
         "0." + "0" * 16382 + "1",  # smallest possible positive number in postgres
         "1." + "9" * 16383,  # max dscale with payload
         "0." + "0" * 16383,  # zero with max dscale
-        # max weight = 32767, ndigits up to 32768 (before decimal point) + fractional digits
+        # max weight = 32767, ndigits up to 32768 (before decimal point) + frac digits
         "9" * (32768 * 4),  # 131072 nines -> 32768 blocks, weight = 32767 (max integer)
         "9" * (32767 * 4 + 1),  # 131069 nines -> 32768 blocks, weight = 32767
         "1" + "0" * (32767 * 4),  # 131069 digits, trimmed to 1 block, weight = 32767
