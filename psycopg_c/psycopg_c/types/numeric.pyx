@@ -10,13 +10,13 @@ from cpython.mem cimport PyMem_Free
 from libc.stdint cimport *
 from libc.string cimport memcpy, memset, strlen
 from cpython.dict cimport PyDict_GetItem, PyDict_SetItem
-from cpython.long cimport PyLong_AsLongLong, PyLong_FromLong, PyLong_FromLongLong
-from cpython.long cimport PyLong_FromString, PyLong_FromUnsignedLong
-from cpython.long cimport PyLong_FromUnsignedLongLong, PyLong_CheckExact
+from cpython.long cimport PyLong_AsLongLong, PyLong_CheckExact, PyLong_FromLong
+from cpython.long cimport PyLong_FromLongLong, PyLong_FromString
+from cpython.long cimport PyLong_FromUnsignedLong, PyLong_FromUnsignedLongLong
 from cpython.bytes cimport PyBytes_AS_STRING, PyBytes_AsStringAndSize
 from cpython.float cimport PyFloat_AsDouble, PyFloat_FromDouble
-from cpython.unicode cimport PyUnicode_DecodeUTF8
 from cpython.object cimport PyTypeObject, PyObject_TypeCheck
+from cpython.unicode cimport PyUnicode_DecodeUTF8
 
 import sys
 from decimal import Context, Decimal, DefaultContext
