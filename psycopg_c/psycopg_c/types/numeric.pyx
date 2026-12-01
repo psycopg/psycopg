@@ -12,10 +12,11 @@ from libc.string cimport memcpy, memset, strlen
 from cpython.dict cimport PyDict_GetItem, PyDict_SetItem
 from cpython.long cimport PyLong_AsLongLong, PyLong_FromLong, PyLong_FromLongLong
 from cpython.long cimport PyLong_FromString, PyLong_FromUnsignedLong
-from cpython.long cimport PyLong_FromUnsignedLongLong
+from cpython.long cimport PyLong_FromUnsignedLongLong, PyLong_CheckExact
 from cpython.bytes cimport PyBytes_AS_STRING, PyBytes_AsStringAndSize
 from cpython.float cimport PyFloat_AsDouble, PyFloat_FromDouble
 from cpython.unicode cimport PyUnicode_DecodeUTF8
+from cpython.object cimport PyTypeObject, PyObject_TypeCheck
 
 import sys
 from decimal import Context, Decimal, DefaultContext
@@ -191,13 +192,21 @@ cdef bint _decimal_abi_check() except -1:
 
     return True
 
-_USE_FAST_DECIMAL = _decimal_abi_check()
-if not _USE_FAST_DECIMAL:
+cdef PyTypeObject *PyDec_Type = <PyTypeObject *>Decimal
+cdef bint _use_fast_decimal = _decimal_abi_check()
+
+# TODO: Should we give the user a more informative message about the ABI check result?
+# TODO: RuntimeWarning is very intrusive (also kills pytest). Other options here?
+if not _use_fast_decimal:
     warnings.warn(
         "_decimal fastpath is not available, falling back to slower Decimal conversion",
         RuntimeWarning,
         stacklevel=2,
     )
+
+# TODO: Currently this is only informative for python side.
+# Do we need a global kill switch like PSYCOPG_DISABLE_FAST_DECIMAL=0 on top?
+_USE_FAST_DECIMAL = _use_fast_decimal
 
 
 cdef extern from "Python.h":
@@ -745,7 +754,15 @@ cdef class _FastDecimalBinaryDumper(CDumper):
     format = PQ_BINARY
     oid = oids.NUMERIC_OID
 
+    def __cinit__(self, cls, context: AdaptContext | None = None):
+        if not _use_fast_decimal:
+            raise RuntimeError("_FastDecimalBinaryDumper is not supported on this runtime")
+
     cdef Py_ssize_t cdump(self, obj, bytearray rv, Py_ssize_t offset) except -1:
+        if not PyObject_TypeCheck(obj, PyDec_Type):
+            raise TypeError(
+                f"class {type(self).__name__} cannot dump {type(obj).__name__}"
+            )
         return dump_decimal_to_numeric_binary_fast(obj, rv, offset)
 
 
@@ -758,7 +775,7 @@ cdef class _SlowDecimalBinaryDumper(CDumper):
         return dump_decimal_to_numeric_binary(obj, rv, offset)
 
 
-if _USE_FAST_DECIMAL:
+if _use_fast_decimal:
     DecimalBinaryDumper = _FastDecimalBinaryDumper
 else:
     DecimalBinaryDumper = _SlowDecimalBinaryDumper
@@ -802,17 +819,21 @@ cdef class _FastNumericBinaryDumper(_MixedNumericDumper):
 
     format = PQ_BINARY
 
+    def __cinit__(self, cls, context: AdaptContext | None = None):
+        if not _use_fast_decimal:
+            raise RuntimeError("_FastNumericBinaryDumper is not supported on this runtime")
+
     cdef Py_ssize_t cdump(self, obj, bytearray rv, Py_ssize_t offset) except -1:
-        if type(obj) is int:
-            return dump_int_to_numeric_binary(obj, rv, offset)
-        elif isinstance(obj, Decimal):
+        if PyObject_TypeCheck(obj, PyDec_Type):
             return dump_decimal_to_numeric_binary_fast(obj, rv, offset)
-        elif isinstance(obj, _int_classes):
-            return dump_int_to_numeric_binary(int(obj), rv, offset)
-        else:
-            raise TypeError(
-                f"class {type(self).__name__} cannot dump {type(obj).__name__}"
-            )
+        if not PyLong_CheckExact(obj):
+            if isinstance(obj, _int_classes):
+                obj = int(obj)
+            else:
+                raise TypeError(
+                    f"class {type(self).__name__} cannot dump {type(obj).__name__}"
+                )
+        return dump_int_to_numeric_binary(obj, rv, offset)
 
 
 @cython.final
@@ -821,18 +842,18 @@ cdef class _SlowNumericBinaryDumper(_MixedNumericDumper):
     format = PQ_BINARY
 
     cdef Py_ssize_t cdump(self, obj, bytearray rv, Py_ssize_t offset) except -1:
-        if type(obj) is int:
-            return dump_int_to_numeric_binary(obj, rv, offset)
-        elif isinstance(obj, Decimal):
+        if isinstance(obj, Decimal):
             return dump_decimal_to_numeric_binary(obj, rv, offset)
-        elif isinstance(obj, _int_classes):
-            return dump_int_to_numeric_binary(int(obj), rv, offset)
-        else:
-            raise TypeError(
-                f"class {type(self).__name__} cannot dump {type(obj).__name__}"
-            )
+        if not PyLong_CheckExact(obj):
+            if isinstance(obj, _int_classes):
+                obj = int(obj)
+            else:
+                raise TypeError(
+                    f"class {type(self).__name__} cannot dump {type(obj).__name__}"
+                )
+        return dump_int_to_numeric_binary(obj, rv, offset)
 
-if _USE_FAST_DECIMAL:
+if _use_fast_decimal:
     NumericBinaryDumper = _FastNumericBinaryDumper
 else:
     NumericBinaryDumper = _SlowNumericBinaryDumper
