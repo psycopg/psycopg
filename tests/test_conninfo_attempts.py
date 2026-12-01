@@ -15,6 +15,7 @@ pytestmark = pytest.mark.anyio
         ("", [""], None),
         ("service=foo", ["service=foo"], None),
         ("host='' user=bar", ["host='' user=bar"], None),
+        ("host=@/tmp/pg user=bar", ["host=@/tmp/pg user=bar"], None),
         (
             "host=127.0.0.1 user=bar port=''",
             ["host=127.0.0.1 user=bar port='' hostaddr=127.0.0.1"],
