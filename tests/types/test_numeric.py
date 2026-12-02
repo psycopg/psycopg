@@ -807,6 +807,36 @@ class Money(Decimal):
     pass
 
 
+def decimal_from_string(klass, s):
+    """
+    Helper to work around _pydecimal.Decimal issue
+    with huge string arguments within postgres limits.
+    """
+    # 150000 limit ~ 131,072 before + 16,383 after
+    if not (64 <= len(s) <= 150000):
+        return klass(s)
+    pydec = sys.modules.get("_pydecimal")
+    if pydec is None or not issubclass(klass, pydec.Decimal):
+        return klass(s)
+    s_clean = s.strip().lower()
+    sign = 0
+    if s_clean.startswith(("+", "-")):
+        sign = 1 if s_clean[0] == "-" else 0
+        s_clean = s_clean[1:]
+    if "e" in s_clean:
+        s_clean, exp_str = s_clean.split("e", 1)
+        exp = int(exp_str)
+    else:
+        exp = 0
+    intpart, _, fracpart = s_clean.partition(".")
+    raw_digits = intpart + fracpart
+    if not raw_digits or not raw_digits.isdigit():
+        # delegate issues with chars to normal ctor call
+        return klass(s)
+    digits = tuple(map(int, raw_digits))
+    return klass((sign, digits, exp - len(fracpart)))
+
+
 def test_slow_fast_behavior(_psycopg_c):
     if not _psycopg_c._USE_FAST_DECIMAL:
         # default dumpers point to slow
@@ -850,7 +880,7 @@ def test_slow_fast_behavior(_psycopg_c):
 @pytest.mark.parametrize("klass", [Decimal, Money])
 def test_decimal_binary_dumper_exhaustive(dumper_cls, digits_len, exp, sign, klass):
     pattern = "".join(str((i % 9) + 1) for i in range(digits_len))
-    val = klass(f"{sign}{pattern}e{exp}")
+    val = decimal_from_string(klass, f"{sign}{pattern}e{exp}")
     cval = dumper_cls(klass).dump(val)
     pyval = PyDecimalBinaryDumper(klass).dump(val) or bytes()
     assert bytes(cval) == bytes(pyval)
@@ -860,7 +890,7 @@ def test_decimal_binary_dumper_exhaustive(dumper_cls, digits_len, exp, sign, kla
 @pytest.mark.parametrize("exp", [-8, -3, -2, -1, 0, 1, 2, 3, 8])
 @pytest.mark.parametrize("klass", [Decimal, Money])
 def test_decimal_binary_dumper_trailing_zeros(dumper_cls, zeros_tail, exp, klass):
-    val = klass(f"12345{'0' * zeros_tail}e{exp}")
+    val = decimal_from_string(klass ,f"12345{'0' * zeros_tail}e{exp}")
     cval = dumper_cls(klass).dump(val)
     pyval = PyDecimalBinaryDumper(klass).dump(val) or bytes()
     assert bytes(cval) == bytes(pyval)
@@ -936,7 +966,7 @@ def test_decimal_binary_dumper_trailing_zeros(dumper_cls, zeros_tail, exp, klass
 )
 @pytest.mark.parametrize("klass", [Decimal, Money])
 def test_decimal_binary_dumper_edge_cases(dumper_cls, num, klass):
-    val = klass(f"{num}")
+    val = decimal_from_string(klass, f"{num}")
     cval = dumper_cls(klass).dump(val)
     pyval = PyDecimalBinaryDumper(klass).dump(val) or bytes()
     assert bytes(cval) == bytes(pyval)
@@ -961,7 +991,7 @@ def test_decimal_binary_dumper_edge_cases(dumper_cls, num, klass):
 )
 @pytest.mark.parametrize("klass", [Decimal, Money])
 def test_decimal_binary_dumper_out_of_range(dumper_cls, num, klass):
-    val = klass(num)
+    val = decimal_from_string(klass, num)
     with pytest.raises(psycopg.DataError):
         dumper_cls(klass).dump(val)
     with pytest.raises(psycopg.DataError):
