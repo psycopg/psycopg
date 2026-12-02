@@ -890,7 +890,7 @@ def test_decimal_binary_dumper_exhaustive(dumper_cls, digits_len, exp, sign, kla
 @pytest.mark.parametrize("exp", [-8, -3, -2, -1, 0, 1, 2, 3, 8])
 @pytest.mark.parametrize("klass", [Decimal, Money])
 def test_decimal_binary_dumper_trailing_zeros(dumper_cls, zeros_tail, exp, klass):
-    val = decimal_from_string(klass ,f"12345{'0' * zeros_tail}e{exp}")
+    val = decimal_from_string(klass, f"12345{'0' * zeros_tail}e{exp}")
     cval = dumper_cls(klass).dump(val)
     pyval = PyDecimalBinaryDumper(klass).dump(val) or bytes()
     assert bytes(cval) == bytes(pyval)
