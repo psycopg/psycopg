@@ -26,6 +26,9 @@ Psycopg 3.3.10 (unreleased)
 - Speed up concurrent connections by reducing GIL contention (:ticket:`#1516`).
 - Fix connection refused on Windows reported as a timeout, after waiting for
   the whole `!connect_timeout` (:ticket:`#1519`).
+- Don't try to resolve a ``host`` starting with ``@`` as a hostname: libpq
+  connects to it as a Unix-domain socket in the abstract namespace
+  (:ticket:`#1524`).
 
 
 Current release
