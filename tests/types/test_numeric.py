@@ -11,8 +11,11 @@ import psycopg
 from psycopg import pq, sql
 from psycopg.abc import Buffer
 from psycopg.adapt import PyFormat, Transformer
-from psycopg.types.numeric import Float4, FloatLoader, Int2, Int4, Int8
-from psycopg.types.numeric import Int8BinaryDumper, Int8Dumper, Oid
+from psycopg.types import numeric
+from psycopg._cmodule import _psycopg
+from psycopg.types.numeric import DecimalBinaryDumper, DecimalDumper, Float4
+from psycopg.types.numeric import FloatLoader, Int2, Int4, Int8, Int8BinaryDumper
+from psycopg.types.numeric import Int8Dumper, NumericBinaryLoader, NumericLoader, Oid
 
 from ..fix_crdb import is_crdb, skip_crdb
 
@@ -168,6 +171,133 @@ def test_dump_decimal_numeric_binary_limits():
 def test_dump_decimal_numeric_binary_too_big(val, msg):
     with pytest.raises(psycopg.DataError, match=msg):
         Transformer().dump_sequence([Decimal(val)], [PyFormat.BINARY])
+
+
+try:
+    import _decimal
+except ImportError:
+    _decimal = None  # type: ignore[assignment]
+
+
+@pytest.fixture
+def no_cdecimal(monkeypatch):
+    """
+    Simulate a Python built without the _decimal module (see #1527):
+    the decimal module falls back to the pure-Python implementation,
+    whose Decimal constructor is limited by sys.get_int_max_str_digits().
+    """
+    import _pydecimal
+
+    monkeypatch.setattr(numeric, "Decimal", _pydecimal.Decimal)
+    if _psycopg is not None:
+        monkeypatch.setattr(_psycopg, "Decimal", _pydecimal.Decimal)
+
+
+@pytest.mark.skipif(_decimal is None, reason="no _decimal module")
+@pytest.mark.parametrize(
+    "loader_cls, fmt",
+    [
+        (NumericLoader, PyFormat.TEXT),
+        (NumericBinaryLoader, PyFormat.BINARY),
+    ],
+)
+def test_load_numeric_many_digits(loader_cls, fmt):
+    # With the C decimal implementation there is no limit on the number of
+    # digits: loading a numeric with more than 4300 digits works (see #1527).
+    # Note: Decimal("1" * 4301) would fail with _pydecimal, so build the
+    # value from a tuple instead.
+    val = Decimal((0, [1] * 4301, 0))
+    data = Transformer().dump_sequence([val], [fmt])[0]
+    assert data is not None
+    assert loader_cls(1700).load(data).as_tuple() == val.as_tuple()
+
+
+@pytest.mark.parametrize(
+    "loader_cls, fmt",
+    [
+        (NumericLoader, PyFormat.TEXT),
+        (NumericBinaryLoader, PyFormat.BINARY),
+    ],
+)
+@pytest.mark.parametrize("ndigits, want_error", [(4300, False), (4301, True)])
+@pytest.mark.parametrize("sign", [0, 1])
+def test_load_numeric_many_digits_pydecimal(
+    no_cdecimal, loader_cls, fmt, ndigits, want_error, sign
+):
+    val = Decimal((sign, [1] * ndigits, 0))
+    data = Transformer().dump_sequence([val], [fmt])[0]
+    assert data is not None
+    if want_error:
+        with pytest.raises(psycopg.DataError, match="without the _decimal module"):
+            loader_cls(1700).load(data)
+    else:
+        # Exactly 4300 digits is the limit: it still loads.
+        # Note: compare the tuples because the C Decimal and the
+        # pure-Python Decimal don't compare equal to each other.
+        assert loader_cls(1700).load(data).as_tuple() == val.as_tuple()
+
+
+@pytest.mark.parametrize(
+    "loader_cls, fmt",
+    [
+        (NumericLoader, PyFormat.TEXT),
+        (NumericBinaryLoader, PyFormat.BINARY),
+    ],
+)
+@pytest.mark.parametrize(
+    "val",
+    [Decimal("0"), Decimal("123.45"), Decimal("-987.654"), Decimal("1E+100")],
+)
+def test_load_numeric_pydecimal(no_cdecimal, loader_cls, fmt, val):
+    data = Transformer().dump_sequence([val], [fmt])[0]
+    assert data is not None
+    loaded = loader_cls(1700).load(data)
+    # Note: compare numerically, converting through str, because the C
+    # Decimal and the pure-Python Decimal don't compare equal to each
+    # other, and the binary format doesn't preserve the exponent.
+    assert Decimal(str(loaded)) == val
+
+
+def test_dump_numeric_many_digits_pydecimal(no_cdecimal):
+    # The dumpers don't hit the int string conversion limit (see #1527).
+    # Note: dump with the dumper classes directly: the adapters map can
+    # only resolve "decimal.Decimal" to one Decimal implementation per
+    # process, so dumping a pure-Python Decimal through a Transformer
+    # after a C Decimal has been dumped would fail to adapt it.
+    import _pydecimal
+
+    val = _pydecimal.Decimal((0, [1] * 4301, 0))
+    assert DecimalDumper(_pydecimal.Decimal).dump(val) == b"1" * 4301
+    data = DecimalBinaryDumper(_pydecimal.Decimal).dump(val)
+    assert data is not None
+    assert len(data) == 2160
+
+
+@pytest.mark.skipif(_psycopg is None, reason="C module test")
+@pytest.mark.parametrize(
+    "loader_name, fmt",
+    [
+        ("NumericLoader", PyFormat.TEXT),
+        ("NumericBinaryLoader", PyFormat.BINARY),
+    ],
+)
+@pytest.mark.parametrize("ndigits, want_error", [(4300, False), (4301, True)])
+@pytest.mark.parametrize("sign", [0, 1])
+def test_load_numeric_many_digits_pydecimal_c(
+    no_cdecimal, loader_name, fmt, ndigits, want_error, sign
+):
+    loader_cls = getattr(_psycopg, loader_name)
+    val = Decimal((sign, [1] * ndigits, 0))
+    data = Transformer().dump_sequence([val], [fmt])[0]
+    assert data is not None
+    if want_error:
+        with pytest.raises(psycopg.DataError, match="without the _decimal module"):
+            loader_cls(1700).load(data)
+    else:
+        # Exactly 4300 digits is the limit: it still loads.
+        # Note: compare the tuples because the C Decimal and the
+        # pure-Python Decimal don't compare equal to each other.
+        assert loader_cls(1700).load(data).as_tuple() == val.as_tuple()
 
 
 @pytest.mark.slow

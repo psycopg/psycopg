@@ -10,7 +10,7 @@ import sys
 import struct
 from abc import ABC, abstractmethod
 from math import log
-from typing import TYPE_CHECKING, Any, DefaultDict, cast
+from typing import TYPE_CHECKING, Any, DefaultDict, NoReturn, cast
 from decimal import Context, Decimal, DefaultContext
 from collections.abc import Callable
 
@@ -289,9 +289,31 @@ class Float8BinaryLoader(Loader):
         return unpack_float8(data)[0]
 
 
+def _raise_decimal_load_error(ex: ValueError) -> NoReturn:
+    """
+    Raise a DataError for a numeric value too large to load as Decimal.
+
+    With a Python built without the _decimal module (no libmpdec), the
+    pure-Python decimal implementation converts the digits through int(),
+    which is limited to sys.get_int_max_str_digits() digits (4300 by
+    default). Loading a larger numeric would fail with a ValueError: turn
+    it into a DataError explaining the cause (see #1527).
+    """
+    raise e.DataError(
+        "cannot load numeric value as Decimal: it exceeds the limit of"
+        f" {sys.get_int_max_str_digits()} digits for integer string"
+        " conversion, and this Python was built without the _decimal"
+        " module. Use a Python with libmpdec support, or increase the"
+        " limit with sys.set_int_max_str_digits()"
+    ) from ex
+
+
 class NumericLoader(Loader):
     def load(self, data: Buffer) -> Decimal:
-        return Decimal(str(data, "utf-8"))
+        try:
+            return Decimal(str(data, "utf-8"))
+        except ValueError as ex:
+            _raise_decimal_load_error(ex)
 
 
 DEC_DIGITS = 4  # decimal digits per Postgres "digit"
@@ -366,11 +388,11 @@ class NumericBinaryLoader(Loader):
 
             shift = dscale - (ndigits - weight - 1) * DEC_DIGITS
             ctx = _contexts[(weight + 2) * DEC_DIGITS + dscale]
-            return (
-                Decimal(val if sign == NUMERIC_POS else -val)
-                .scaleb(-dscale, ctx)
-                .shift(shift, ctx)
-            )
+            try:
+                dec = Decimal(val if sign == NUMERIC_POS else -val)
+            except ValueError as ex:
+                _raise_decimal_load_error(ex)
+            return dec.scaleb(-dscale, ctx).shift(shift, ctx)
         else:
             try:
                 return _decimal_special[sign]

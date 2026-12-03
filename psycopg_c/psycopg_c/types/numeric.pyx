@@ -491,6 +491,25 @@ cdef dict _special_decimal = {
 }
 
 
+def _raise_decimal_load_error(ex):
+    """
+    Raise a DataError for a numeric value too large to load as Decimal.
+
+    With a Python built without the _decimal module (no libmpdec), the
+    pure-Python decimal implementation converts the digits through int(),
+    which is limited to sys.get_int_max_str_digits() digits (4300 by
+    default). Loading a larger numeric would fail with a ValueError: turn
+    it into a DataError explaining the cause (see #1527).
+    """
+    raise e.DataError(
+        "cannot load numeric value as Decimal: it exceeds the limit of"
+        f" {sys.get_int_max_str_digits()} digits for integer string"
+        " conversion, and this Python was built without the _decimal"
+        " module. Use a Python with libmpdec support, or increase the"
+        " limit with sys.set_int_max_str_digits()"
+    ) from ex
+
+
 @cython.final
 cdef class NumericLoader(CLoader):
 
@@ -498,7 +517,10 @@ cdef class NumericLoader(CLoader):
 
     cdef object cload(self, const char *data, size_t length):
         s = PyUnicode_DecodeUTF8(<char *>data, length, NULL)
-        return Decimal(s)
+        try:
+            return Decimal(s)
+        except ValueError as ex:
+            _raise_decimal_load_error(ex)
 
 
 cdef dict _decimal_special = {
@@ -554,9 +576,13 @@ cdef class NumericBinaryLoader(CLoader):
                 PyDict_SetItem(_contexts, key, ctx)
                 pctx = <PyObject *>ctx
 
+            try:
+                dec = Decimal(val if sign == NUMERIC_POS else -val)
+            except ValueError as ex:
+                _raise_decimal_load_error(ex)
+
             return (
-                Decimal(val if sign == NUMERIC_POS else -val)
-                .scaleb(-dscale, <object>pctx)
+                dec.scaleb(-dscale, <object>pctx)
                 .shift(shift, <object>pctx)
             )
         else:

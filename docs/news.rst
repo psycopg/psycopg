@@ -29,6 +29,9 @@ Psycopg 3.3.10 (unreleased)
 - Don't try to resolve a ``host`` starting with ``@`` as a hostname: libpq
   connects to it as a Unix-domain socket in the abstract namespace
   (:ticket:`#1524`).
+- Raise `!DataError`, instead of `!ValueError`, loading a numeric with more
+  than 4300 digits as Decimal when Python was built without the `_decimal`
+  module (:ticket:`#1527`).
 
 
 Current release
