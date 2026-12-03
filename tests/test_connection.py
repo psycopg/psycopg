@@ -615,6 +615,20 @@ def test_notice_handlers(conn, caplog):
         conn.remove_notice_handler(cb1)
 
 
+@pytest.mark.crdb("skip", reason="no debug messages on connection")
+def test_notice_handler_connecting(conn_cls, dsn):
+    # At this level the server sends messages before the connection is ready.
+    with conn_cls.connect(dsn, options="-c client_min_messages=debug5") as conn:
+        first = []
+        conn.add_notice_handler(lambda diag: first.append(diag.message_primary))
+        assert first and all(first)
+
+        # The messages are only passed to the first handler.
+        second = []
+        conn.add_notice_handler(lambda diag: second.append(diag.message_primary))
+        assert not second
+
+
 def test_execute(conn):
     cur = conn.execute("select %s, %s", [10, 20])
     assert cur.fetchone() == (10, 20)

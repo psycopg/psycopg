@@ -178,13 +178,17 @@ class AsyncConnection(BaseConnection[Row]):
     async def _connect_attempt(cls, conninfo: str, *, timeout: float) -> Self:
         """Connect to a single host and return a new instance."""
         pgconn = generators.connect_start(conninfo)
+        notices: list[e.ErrorInfo] = []
+        pgconn.notice_handler = lambda res: notices.append(e._info_to_dict(res))
         await waiting.wait_connect_async(
             pgconn,
             interval=_WAIT_INTERVAL,
             timeout=timeout,
             encoding=conninfo_encoding(conninfo),
         )
-        return cls(pgconn)
+        rv = cls(pgconn)
+        rv._notices_backlog = [e.Diagnostic(n, pgconn._encoding) for n in notices]
+        return rv
 
     async def __aenter__(self) -> Self:
         return self
