@@ -26,7 +26,7 @@ else:
         "wait_connect_gen",
         pytest.param(
             "wait_connect_c",
-            marks=pytest.mark.skipif("not psycopg._cmodule._psycopg"),
+            marks=pytest.mark.skipif("psycopg.pq.__impl__ == 'python'"),
         ),
     ]
     waitfns = [
@@ -42,7 +42,7 @@ else:
             "wait_poll", marks=pytest.mark.skipif("not hasattr(select, 'poll')")
         ),
         pytest.param(
-            "wait_c", marks=pytest.mark.skipif("not psycopg._cmodule._psycopg")
+            "wait_c", marks=pytest.mark.skipif("psycopg.pq.__impl__ == 'python'")
         ),
     ]
 
@@ -405,7 +405,7 @@ async def test_wait_w_no_loop(event, ready, monkeypatch):
             "_ready_poll", marks=pytest.mark.skipif("not hasattr(select, 'poll')")
         ),
         pytest.param(
-            "_ready_c", marks=pytest.mark.skipif("not psycopg._cmodule._psycopg")
+            "_ready_c", marks=pytest.mark.skipif("psycopg.pq.__impl__ == 'python'")
         ),
     ],
 )

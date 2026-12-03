@@ -13,7 +13,7 @@ from operator import itemgetter
 
 import pytest
 
-import psycopg
+from psycopg import pq
 from psycopg.rows import namedtuple_row
 from psycopg.pq._debug import PGconnDebug
 
@@ -180,7 +180,7 @@ def test_evict_lru_deallocate(conn):
     assert got == [f"select {i}" for i in ["'a'", 6, 7, 8, 9]]
 
 
-@pytest.mark.skipif("psycopg._cmodule._psycopg", reason="Python-only debug conn")
+@pytest.mark.skipif(pq.__impl__ != "python", reason="Python-only debug conn")
 def test_deallocate_or_close(conn, caplog):
     conn.pgconn = PGconnDebug(conn.pgconn)
     caplog.set_level(logging.INFO, logger="psycopg.debug")
@@ -193,7 +193,7 @@ def test_deallocate_or_close(conn, caplog):
     conn.execute("select 1::text")
 
     msgs = "\n".join((rec.message for rec in caplog.records))
-    if psycopg.pq.__build_version__ >= 170000:
+    if pq.__build_version__ >= 170000:
         assert "PGconn.send_close_prepared" in msgs
         assert "DEALLOCATE" not in msgs
     else:

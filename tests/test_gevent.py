@@ -56,7 +56,7 @@ print(json.dumps(dts))
         assert TICK <= dt < TICK * 1.2
 
 
-@pytest.mark.skipif("not psycopg._cmodule._psycopg")
+@pytest.mark.skipif("psycopg.pq.__impl__ == 'python'")
 def test_patched_dont_use_wait_c():
     if psycopg.waiting.wait is not psycopg.waiting.wait_c:
         pytest.skip("wait_c not normally in use")
@@ -71,7 +71,7 @@ assert psycopg.waiting.wait is not psycopg.waiting.wait_c
     sp.check_call([sys.executable, "-c", script])
 
 
-@pytest.mark.skipif("not psycopg._cmodule._psycopg")
+@pytest.mark.skipif("psycopg.pq.__impl__ == 'python'")
 def test_unpatched_still_use_wait_c():
     if psycopg.waiting.wait is not psycopg.waiting.wait_c:
         pytest.skip("wait_c not normally in use")

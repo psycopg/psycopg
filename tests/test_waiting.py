@@ -23,7 +23,7 @@ connfns = [
     "wait_connect",
     "wait_connect_gen",
     pytest.param(
-        "wait_connect_c", marks=pytest.mark.skipif("not psycopg._cmodule._psycopg")
+        "wait_connect_c", marks=pytest.mark.skipif("psycopg.pq.__impl__ == 'python'")
     ),
 ]
 waitfns = [
@@ -36,7 +36,7 @@ waitfns = [
         "wait_epoll", marks=pytest.mark.skipif("not hasattr(select, 'epoll')")
     ),
     pytest.param("wait_poll", marks=pytest.mark.skipif("not hasattr(select, 'poll')")),
-    pytest.param("wait_c", marks=pytest.mark.skipif("not psycopg._cmodule._psycopg")),
+    pytest.param("wait_c", marks=pytest.mark.skipif("psycopg.pq.__impl__ == 'python'")),
 ]
 
 events = ["R", "W", "RW"]

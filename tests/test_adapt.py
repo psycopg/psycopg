@@ -420,7 +420,7 @@ def test_no_cast_needed(conn, fmt_in):
 
 
 @pytest.mark.slow
-@pytest.mark.skipif(_psycopg is None, reason="C module test")
+@pytest.mark.skipif("pq.__impl__ == 'python'")
 def test_optimised_adapters():
     # All the optimised adapters available
     c_adapters = {}
