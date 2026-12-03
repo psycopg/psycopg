@@ -106,6 +106,10 @@ class BaseConnection(Generic[Row]):
         self._notice_handlers: list[NoticeHandler] = []
         self._notify_handlers: list[NotifyHandler] = []
 
+        # Notices received while connecting, when there can be no handler yet.
+        # They are passed to the first handler added.
+        self._notices_backlog: list[e.Diagnostic] = []
+
         # Number of transaction blocks currently entered
         self._num_transactions = 0
 
@@ -327,6 +331,10 @@ class BaseConnection(Generic[Row]):
         """
         self._notice_handlers.append(callback)
 
+        backlog, self._notices_backlog = self._notices_backlog, []
+        for diag in backlog:
+            self._process_notice(diag)
+
     def remove_notice_handler(self, callback: NoticeHandler) -> None:
         """
         Unregister a notice message callable previously registered.
@@ -343,7 +351,9 @@ class BaseConnection(Generic[Row]):
         if not (self and self._notice_handlers):
             return
 
-        diag = e.Diagnostic(res, self.pgconn._encoding)
+        self._process_notice(e.Diagnostic(res, self.pgconn._encoding))
+
+    def _process_notice(self, diag: e.Diagnostic) -> None:
         for cb in self._notice_handlers:
             try:
                 cb(diag)

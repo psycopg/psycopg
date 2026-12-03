@@ -292,6 +292,12 @@ attribute of the errors raised by the server:
     >>> print(cur.statusmessage)
     ROLLBACK
 
+The messages received while connecting are passed to the first handler added to
+the connection.
+
+.. versionchanged:: 3.4
+    Previously the messages received while connecting were lost.
+
 .. warning::
 
     The `!Diagnostic` object received by the callback should not be used after

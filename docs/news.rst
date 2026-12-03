@@ -29,6 +29,9 @@ Psycopg 3.4.0 (unreleased)
   (:ticket:`#320, #1322`).
 - Add the `~types.numeric.Oid8` wrapper to dump Python `!int` to the
   PostgreSQL 19 :sql:`oid8` data type (:ticket:`#1514`).
+- Pass the notices received while connecting to the first handler added with
+  `~Connection.add_notice_handler()`. Previously they were lost
+  (:ticket:`#1291`).
 
 .. rubric:: Other changes
 
