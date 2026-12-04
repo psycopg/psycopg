@@ -305,6 +305,24 @@ class AsyncToSync(ast.NodeTransformer):  # type: ignore
         self.generic_visit(node)
         return node
 
+    def visit_Try(self, node: ast.Try) -> ast.AST:
+        # Drop the handlers marked as `except ...:  # ASYNC`.
+        #
+        # They are assumed to handle exceptions only happening in async code,
+        # such as `asyncio.CancelledError`.
+        node.handlers = [h for h in node.handlers if not self._is_async_handler(h)]
+        self.generic_visit(node)
+        if not (node.handlers or node.finalbody):
+            # No handler left: the try is not valid anymore.
+            return node.body + node.orelse
+        return node
+
+    def _is_async_handler(self, node: ast.ExceptHandler) -> bool:
+        match node:
+            case ast.ExceptHandler(body=[ast.Comment(value=str(comment)), *_]):
+                return comment.startswith("# ASYNC")
+        return False
+
     def visit_GeneratorExp(self, node: ast.GeneratorExp) -> ast.AST:
         if isinstance(node.elt, ast.Await):
             node.elt = node.elt.value
