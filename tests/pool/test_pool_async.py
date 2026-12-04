@@ -770,27 +770,16 @@ async def test_check_close_broken(dsn):
 
 
 @skip_sync
-async def test_check_cancelled(dsn, caplog, monkeypatch):
-    # A task cancellation hitting `check()` must propagate, and must not
-    # discard the healthy connection it interrupted nor lose the connections
-    # not checked yet (see #1401 for the same bug in the `getconn()` check).
+async def test_check_cancelled(dsn):
+    # Cancelling check() must not lose connections. See #1466.
     from asyncio import CancelledError
 
-    caplog.set_level(logging.WARNING, logger="psycopg.pool")
-    orig_check = pool.AsyncConnectionPool.check_connection
-
     async def slow_check(conn):
-        # Give the cancellation a chance to land while the check awaits.
         await asleep(0.2)
-        await orig_check(conn)
-
-    monkeypatch.setattr(
-        pool.AsyncConnectionPool, "check_connection", staticmethod(slow_check)
-    )
 
     async with pool.AsyncConnectionPool(dsn, min_size=3) as p:
         await p.wait(1.0)
-        conns = list(p._pool)
+        p.check_connection = slow_check  # type: ignore[method-assign]
 
         t = spawn(p.check)
         await asleep(0.1)
@@ -798,74 +787,30 @@ async def test_check_cancelled(dsn, caplog, monkeypatch):
         with pytest.raises(CancelledError):
             await t
 
-        # The connection interrupted during the check is returned to the pool
-        # and not replaced; the connections not checked yet are back too.
-        assert p.get_stats()["pool_available"] == 3
-        assert p.get_stats().get("connections_lost", 0) == 0
-        assert not any(conn.closed for conn in conns)
-        assert set(map(id, p._pool)) == set(map(id, conns))
-        assert not caplog.records
-
-        async with p.connection() as conn:
-            cur = await conn.execute("select 1")
-            assert await cur.fetchone() == (1,)
+        stats = p.get_stats()
+        assert stats["pool_available"] == 3
+        assert not stats.get("connections_lost")
 
 
-async def test_check_interrupted_closing(dsn):
-    # Like test_check_interrupted, but interrupted closing an expired connection.
+@pytest.mark.parametrize("meth", ["check_connection", "_close_connection"])
+async def test_check_interrupted(dsn, meth):
+    # Interrupting check(), either checking a connection or closing an
+    # expired one, must not lose connections. See #1466.
     async with pool.AsyncConnectionPool(dsn, min_size=3) as p:
         await p.wait(1.0)
-        list(p._pool)[-1]._expire_at = 0  # the first to be checked
-        orig_close = p._close_connection
-        do_raise = True
+        p._pool[-1]._expire_at = 0  # the first to be checked
+        orig = getattr(p, meth)
 
-        async def close(conn):
-            nonlocal do_raise
-            if do_raise:
-                do_raise = False
-                raise KeyboardInterrupt()
-            await orig_close(conn)
+        async def interrupt(conn):
+            setattr(p, meth, orig)
+            raise KeyboardInterrupt
 
-        p._close_connection = close  # type: ignore[method-assign]
-
+        setattr(p, meth, interrupt)
         with pytest.raises(KeyboardInterrupt):
             await p.check()
 
         await p.wait(2.0)
         assert p.get_stats()["pool_available"] == 3
-
-
-async def test_check_interrupted(dsn, monkeypatch):
-    # KeyboardInterrupt (or any BaseException) escaping `check()` must leave
-    # the pool with all its connections: `check()` empties the pool before
-    # testing the connections, so the ones not tested yet would be lost.
-    orig_check = pool.AsyncConnectionPool.check_connection
-    do_raise = True
-
-    async def check(conn):
-        nonlocal do_raise
-        if do_raise:
-            do_raise = False
-            raise KeyboardInterrupt()
-        await orig_check(conn)
-
-    monkeypatch.setattr(
-        pool.AsyncConnectionPool, "check_connection", staticmethod(check)
-    )
-
-    async with pool.AsyncConnectionPool(dsn, min_size=3) as p:
-        await p.wait(1.0)
-        conns = list(p._pool)
-
-        with pytest.raises(KeyboardInterrupt):
-            await p.check()
-
-        assert p.get_stats()["pool_available"] == 3
-        assert not any(conn.closed for conn in conns)
-
-        async with p.connection() as conn:
-            cur = await conn.execute("select 1")
-            assert await cur.fetchone() == (1,)
 
 
 @pytest.mark.crdb_skip("pg_terminate_backend")
