@@ -613,6 +613,7 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
                 self._stats[self._CONNECTIONS_LOST] += 1
                 logger.warning("discarding broken connection: %s", conn)
                 self.run_task(AddConnection(self))
+                await self._close_connection(conn)
             except BaseException:
                 # Cancellation, KeyboardInterrupt etc.: the connection is not
                 # known to be broken. Return it through the normal path, which

@@ -756,6 +756,19 @@ async def test_check_idle(dsn):
             assert conn.info.transaction_status == TransactionStatus.IDLE
 
 
+async def test_check_close_broken(dsn):
+    async def check(conn):
+        raise ValueError("no good")
+
+    async with pool.AsyncConnectionPool(dsn, min_size=2) as p:
+        await p.wait(1.0)
+        conns = list(p._pool)
+        p.check_connection = check  # type: ignore[method-assign]
+        await p.check()
+        assert all(conn.closed for conn in conns)
+        await p.wait(1.0)
+
+
 @skip_sync
 async def test_check_cancelled(dsn, caplog, monkeypatch):
     # A task cancellation hitting `check()` must propagate, and must not

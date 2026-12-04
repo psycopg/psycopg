@@ -755,6 +755,20 @@ def test_check_idle(dsn):
             assert conn.info.transaction_status == TransactionStatus.IDLE
 
 
+def test_check_close_broken(dsn):
+
+    def check(conn):
+        raise ValueError("no good")
+
+    with pool.ConnectionPool(dsn, min_size=2) as p:
+        p.wait(1.0)
+        conns = list(p._pool)
+        p.check_connection = check  # type: ignore[method-assign]
+        p.check()
+        assert all((conn.closed for conn in conns))
+        p.wait(1.0)
+
+
 def test_check_interrupted_closing(dsn):
     # Like test_check_interrupted, but interrupted closing an expired connection.
     with pool.ConnectionPool(dsn, min_size=3) as p:
