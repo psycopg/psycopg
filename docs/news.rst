@@ -13,6 +13,9 @@ Future releases
 Psycopg 3.3.10 (unreleased)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+- Fix statements left prepared on the server when they can't be added to the
+  cache: for instance an empty statement executed with `!prepare_threshold`
+  set to `0`, or a query failing on execution (:ticket:`#1530`).
 - Fix dumping nested empty lists in binary :sql:`COPY` after
   `~Copy.set_types()`, or wherever the array type is known (:ticket:`#1349`).
 - Raise `!DataError` dumping out-of-range numbers to binary int2, int4, int8,

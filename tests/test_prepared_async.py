@@ -114,6 +114,32 @@ async def test_no_prepare_error(aconn):
     assert len(stmts) == 0
 
 
+async def test_no_prepare_empty_statement(aconn):
+    # An empty statement is prepared when prepare_threshold=0, but its result
+    # can't be cached: it must be deallocated, not left on the server.
+    await aconn.set_autocommit(True)
+    aconn.prepare_threshold = 0
+    for i in range(10):
+        await aconn.execute(";")
+
+    stmts = await get_prepared_statements(aconn)
+    assert len(stmts) == 0
+
+
+async def test_no_prepare_failed_execution(aconn):
+    # A statement that parses but fails on execution can't be cached either:
+    # it is released as soon as a further query completes.
+    await aconn.set_autocommit(True)
+    aconn.prepare_threshold = 0
+    for i in range(10):
+        with pytest.raises(aconn.DatabaseError):
+            await aconn.execute("select 1 / 0")
+
+    await aconn.execute("select 1", prepare=False)
+    stmts = await get_prepared_statements(aconn)
+    assert len(stmts) == 0
+
+
 @pytest.mark.parametrize(
     "query",
     [

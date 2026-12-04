@@ -170,6 +170,10 @@ class PrepareManager:
         if not self._check_results(results):
             self._names.pop(key, None)
             self._counts.pop(key, None)
+            if prep is Prepare.SHOULD:
+                # We have prepared a statement we cannot cache: deallocate it,
+                # or it would remain on the server until the connection closes.
+                self._to_flush.append(name)
         else:
             self._rotate()
 
