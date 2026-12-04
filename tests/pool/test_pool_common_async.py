@@ -119,6 +119,24 @@ async def test_wait_closed(pool_cls, dsn):
         await p.wait()
 
 
+@skip_sync
+async def test_wait_cancelled(pool_cls, dsn):
+    # A cancelled wait() must not prevent to wait again. See #1475.
+    ready = AEvent()
+
+    async def configure(conn):
+        await ready.wait()
+
+    async with pool_cls(dsn, min_size=min_size(pool_cls), configure=configure) as p:
+        t = spawn(p.wait)
+        await asleep(0.1)
+        t.cancel()
+        await gather(t, return_exceptions=True)
+
+        ready.set()
+        await p.wait(1.0)
+
+
 @pytest.mark.slow
 async def test_setup_no_timeout(pool_cls, dsn, proxy):
     with pytest.raises(pool.PoolTimeout):
