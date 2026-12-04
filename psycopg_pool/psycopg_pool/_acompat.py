@@ -132,7 +132,7 @@ async def agather(
     """
     Equivalent to asyncio.gather or Thread.join()
     """
-    wait = asyncio.gather(*tasks)
+    wait = asyncio.gather(*tasks, return_exceptions=True)
     try:
         if timeout is not None:
             await asyncio.wait_for(asyncio.shield(wait), timeout=timeout)
