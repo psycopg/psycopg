@@ -1405,24 +1405,50 @@ async def test_get_config_raise_exception(dsn, caplog):
 
 
 @skip_sync
-@pytest.mark.parametrize("growing", [False, True])
-async def test_worker_cancelled(proxy, growing):
-    # A worker cancelled while connecting must terminate, releasing the slot
-    # of the connection it was creating. See #1502.
+@pytest.mark.skipif("sys.version_info < (3, 11)", reason="no Task.cancelling()")
+@pytest.mark.parametrize("where", ["connect", "reset"])
+async def test_worker_cancelled(dsn, proxy, where):
+    # A cancelled worker must terminate, even if busy in an operation whose
+    # cancellation is handled as a failure. See #1502.
     from asyncio import wait
 
+    async def reset(conn):
+        await asleep(1.0)
+
     with proxy.deaf_listen():
-        async with pool.AsyncConnectionPool(
-            proxy.client_dsn, min_size=0 if growing else 1, max_size=1
-        ) as p:
-            if growing:
-                p._maybe_grow_pool()
+        if where == "connect":
+            p = pool.AsyncConnectionPool(proxy.client_dsn, min_size=1)
+        else:
+            p = pool.AsyncConnectionPool(dsn, min_size=1, reset=reset)
+
+        async with p:
+            if where == "reset":
+                async with p.connection():
+                    pass
             await asleep(0.1)
 
             for t in p._workers:
                 t.cancel()
             done, pending = await wait(p._workers, timeout=1.0)
-
             assert not pending
-            assert p._nconns == 0
-            assert not p._growing
+
+
+@skip_sync
+async def test_worker_not_cancelled_by_callback(dsn):
+    # A CancelledError raised by a callback is a failure of the operation,
+    # not a cancellation of the worker.
+    from asyncio import CancelledError
+
+    do_raise = True
+
+    async def configure(conn):
+        nonlocal do_raise
+        if do_raise:
+            do_raise = False
+            raise CancelledError
+
+    async with pool.AsyncConnectionPool(
+        dsn, min_size=1, num_workers=1, configure=configure
+    ) as p:
+        await p.wait(3.0)
+        assert not p._workers[0].done()

@@ -10,6 +10,7 @@ when generating the sync version.
 
 from __future__ import annotations
 
+import sys
 import time
 import queue
 import asyncio
@@ -124,6 +125,18 @@ def spawn(
     t = threading.Thread(target=f, args=args, name=name, daemon=True)
     t.start()
     return t
+
+
+def current_task_cancelling() -> bool:
+    """
+    Return `!True` if the current task was requested to cancel.
+
+    The information is not available before Python 3.11: return `!False` there.
+    """
+    if sys.version_info >= (3, 11):
+        return bool((t := asyncio.current_task()) and t.cancelling())
+    else:
+        return False
 
 
 async def agather(
