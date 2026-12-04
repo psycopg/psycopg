@@ -43,6 +43,8 @@ TUPLES_CHUNK = pq.ExecStatus.TUPLES_CHUNK
 PIPELINE_ABORTED = pq.ExecStatus.PIPELINE_ABORTED
 
 ACTIVE = pq.TransactionStatus.ACTIVE
+IDLE = pq.TransactionStatus.IDLE
+INTRANS = pq.TransactionStatus.INTRANS
 
 
 class BaseCursor(Generic[ConnectionType, Row]):
@@ -203,11 +205,19 @@ class BaseCursor(Generic[ConnectionType, Row]):
         """Generator implementing `Cursor.execute()`."""
         yield from self._start_query(query)
         pgq = self._convert_query(query, params)
-        yield from self._maybe_prepare_gen(pgq, prepare=prepare, binary=binary)
-        if self._conn._pipeline:
-            yield from self._conn._pipeline._communicate_gen()
+        try:
+            yield from self._maybe_prepare_gen(pgq, prepare=prepare, binary=binary)
+            if self._conn._pipeline:
+                yield from self._conn._pipeline._communicate_gen()
+            self._last_query = query
+        except BaseException:
+            if (
+                not self._conn._pipeline
+                and self._conn.pgconn.transaction_status in (IDLE, INTRANS)
+            ):
+                yield from self._conn._prepared.maintain_gen(self._conn)
+            raise
 
-        self._last_query = query
         yield from self._conn._prepared.maintain_gen(self._conn)
 
     def _executemany_gen_pipeline(
@@ -259,17 +269,23 @@ class BaseCursor(Generic[ConnectionType, Row]):
         self._execmany_returning = returning
 
         first = True
-        for params in params_seq:
-            if first:
-                pgq = self._convert_query(query, params)
-                self._query = pgq
-                first = False
-            else:
-                pgq.dump(params)
+        try:
+            for params in params_seq:
+                if first:
+                    pgq = self._convert_query(query, params)
+                    self._query = pgq
+                    first = False
+                else:
+                    pgq.dump(params)
 
-            yield from self._maybe_prepare_gen(pgq, prepare=True)
+                yield from self._maybe_prepare_gen(pgq, prepare=True)
 
-        self._last_query = query
+            self._last_query = query
+        except BaseException:
+            if self._conn.pgconn.transaction_status in (IDLE, INTRANS):
+                yield from self._conn._prepared.maintain_gen(self._conn)
+            raise
+
         yield from self._conn._prepared.maintain_gen(self._conn)
 
     def _maybe_prepare_gen(

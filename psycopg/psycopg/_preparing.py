@@ -24,6 +24,7 @@ Key: TypeAlias = tuple[bytes, tuple[int, ...]]
 
 COMMAND_OK = pq.ExecStatus.COMMAND_OK
 TUPLES_OK = pq.ExecStatus.TUPLES_OK
+PIPELINE_ABORTED = pq.ExecStatus.PIPELINE_ABORTED
 
 
 class Prepare(IntEnum):
@@ -61,7 +62,7 @@ class PrepareManager:
         """
         Check if a query is prepared, and return whether to prepare it.
         """
-        if prepare is False or self.prepare_threshold is None:
+        if prepare is False or self.prepare_threshold is None or self.prepared_max <= 0:
             # The user doesn't want this query to be prepared
             return Prepare.NO, b""
 
@@ -141,10 +142,11 @@ class PrepareManager:
             if prep is Prepare.SHOULD:
                 del self._counts[key]
                 self._names[key] = name
+                return key
             else:
                 self._counts[key] += 1
                 self._counts.move_to_end(key)
-            return None
+                return None
 
         elif key in self._names:
             self._names.move_to_end(key)
@@ -170,7 +172,9 @@ class PrepareManager:
         if not self._check_results(results):
             self._names.pop(key, None)
             self._counts.pop(key, None)
-            if prep is Prepare.SHOULD:
+            if prep is Prepare.SHOULD and (
+                not results or results[0].status != PIPELINE_ABORTED
+            ):
                 # We have prepared a statement we cannot cache: deallocate it,
                 # or it would remain on the server until the connection closes.
                 self._to_flush.append(name)

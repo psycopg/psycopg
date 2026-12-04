@@ -117,30 +117,73 @@ def test_no_prepare_error(conn):
     assert len(stmts) == 0
 
 
-def test_no_prepare_empty_statement(conn):
-    # An empty statement is prepared when prepare_threshold=0, but its result
+@pytest.mark.parametrize("threshold", [0, 5])
+def test_no_prepare_empty_statement(conn, threshold):
+    # An empty statement is prepared when threshold is reached, but its result
     # can't be cached: it must be deallocated, not left on the server.
     conn.set_autocommit(True)
-    conn.prepare_threshold = 0
+    conn.prepare_threshold = threshold
     for i in range(10):
         conn.execute(";")
+    conn.execute(";", prepare=True)
 
+    assert not conn._prepared._names
     stmts = get_prepared_statements(conn)
     assert len(stmts) == 0
 
 
 def test_no_prepare_failed_execution(conn):
     # A statement that parses but fails on execution can't be cached either:
-    # it is released as soon as a further query completes.
+    # it must be deallocated, not left on the server.
     conn.set_autocommit(True)
     conn.prepare_threshold = 0
     for i in range(10):
         with pytest.raises(conn.DatabaseError):
             conn.execute("select 1 / 0")
 
-    conn.execute("select 1", prepare=False)
+    assert not conn._prepared._names
     stmts = get_prepared_statements(conn)
     assert len(stmts) == 0
+
+    conn.prepare_threshold = 2
+    conn.execute("select 1 / %s", [1])
+    with pytest.raises(conn.DatabaseError):
+        conn.execute("select 1 / %s", [0], prepare=True)
+    assert not conn._prepared._names
+    stmts = get_prepared_statements(conn)
+    assert len(stmts) == 0
+
+    conn.set_autocommit(False)
+    with pytest.raises(conn.DatabaseError):
+        conn.execute("select 1 / %s", [0], prepare=True)
+    conn.rollback()
+    assert not conn._prepared._names
+    stmts = get_prepared_statements(conn)
+    assert len(stmts) == 0
+
+
+def test_prepared_max_zero(conn):
+    conn.execute("select 1")
+    conn.prepared_max = 0
+    conn.execute("select 1", prepare=True)
+    conn.prepare_threshold = 0
+    conn.execute("select 2")
+    assert not conn._prepared._names
+    stmts = get_prepared_statements(conn)
+    assert len(stmts) == 0
+
+
+def test_evict_lru_from_counts(conn):
+    conn.prepared_max = 2
+    conn.prepare_threshold = 2
+    conn.execute("select 1", prepare=True)
+    conn.execute("select 2", prepare=True)
+    for _ in range(3):
+        conn.execute("select 3")
+
+    assert len(conn._prepared._names) == 2
+    stmts = get_prepared_statements(conn)
+    assert len(stmts) == 2
 
 
 @pytest.mark.parametrize(

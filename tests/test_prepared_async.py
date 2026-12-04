@@ -114,30 +114,73 @@ async def test_no_prepare_error(aconn):
     assert len(stmts) == 0
 
 
-async def test_no_prepare_empty_statement(aconn):
-    # An empty statement is prepared when prepare_threshold=0, but its result
+@pytest.mark.parametrize("threshold", [0, 5])
+async def test_no_prepare_empty_statement(aconn, threshold):
+    # An empty statement is prepared when threshold is reached, but its result
     # can't be cached: it must be deallocated, not left on the server.
     await aconn.set_autocommit(True)
-    aconn.prepare_threshold = 0
+    aconn.prepare_threshold = threshold
     for i in range(10):
         await aconn.execute(";")
+    await aconn.execute(";", prepare=True)
 
+    assert not aconn._prepared._names
     stmts = await get_prepared_statements(aconn)
     assert len(stmts) == 0
 
 
 async def test_no_prepare_failed_execution(aconn):
     # A statement that parses but fails on execution can't be cached either:
-    # it is released as soon as a further query completes.
+    # it must be deallocated, not left on the server.
     await aconn.set_autocommit(True)
     aconn.prepare_threshold = 0
     for i in range(10):
         with pytest.raises(aconn.DatabaseError):
             await aconn.execute("select 1 / 0")
 
-    await aconn.execute("select 1", prepare=False)
+    assert not aconn._prepared._names
     stmts = await get_prepared_statements(aconn)
     assert len(stmts) == 0
+
+    aconn.prepare_threshold = 2
+    await aconn.execute("select 1 / %s", [1])
+    with pytest.raises(aconn.DatabaseError):
+        await aconn.execute("select 1 / %s", [0], prepare=True)
+    assert not aconn._prepared._names
+    stmts = await get_prepared_statements(aconn)
+    assert len(stmts) == 0
+
+    await aconn.set_autocommit(False)
+    with pytest.raises(aconn.DatabaseError):
+        await aconn.execute("select 1 / %s", [0], prepare=True)
+    await aconn.rollback()
+    assert not aconn._prepared._names
+    stmts = await get_prepared_statements(aconn)
+    assert len(stmts) == 0
+
+
+async def test_prepared_max_zero(aconn):
+    await aconn.execute("select 1")
+    aconn.prepared_max = 0
+    await aconn.execute("select 1", prepare=True)
+    aconn.prepare_threshold = 0
+    await aconn.execute("select 2")
+    assert not aconn._prepared._names
+    stmts = await get_prepared_statements(aconn)
+    assert len(stmts) == 0
+
+
+async def test_evict_lru_from_counts(aconn):
+    aconn.prepared_max = 2
+    aconn.prepare_threshold = 2
+    await aconn.execute("select 1", prepare=True)
+    await aconn.execute("select 2", prepare=True)
+    for _ in range(3):
+        await aconn.execute("select 3")
+
+    assert len(aconn._prepared._names) == 2
+    stmts = await get_prepared_statements(aconn)
+    assert len(stmts) == 2
 
 
 @pytest.mark.parametrize(
