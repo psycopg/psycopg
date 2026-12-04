@@ -20,6 +20,8 @@ psycopg_pool 3.3.4 (unreleased)
 - Don't grow the pool when calling `~ConnectionPool.check()` (:ticket:`#1434`).
 - Allow calling `~ConnectionPool.wait()` again after cancellation or interruption,
   in both regular and null pools (:ticket:`#1475`).
+- Don't create more connections than needed when increasing `!min_size` with
+  `~ConnectionPool.resize()` (:ticket:`#1488`).
 
 
 Current release
