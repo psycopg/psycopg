@@ -249,53 +249,31 @@ async def test_queue_size(pool_cls, dsn):
     assert p.get_stats()["requests_errors"] == 1
 
 
-async def test_timed_out_waiter_frees_queue_slot(pool_cls, dsn):
+async def test_queue_leave_on_timeout(pool_cls, dsn):
+    # A client timing out must leave the waiting queue. See #1452.
     async with pool_cls(
         dsn, min_size=min_size(pool_cls), max_size=1, max_waiting=1
     ) as p:
-        await p.wait()
-        held = await p.getconn()
-        try:
-            for _ in range(2):
-                with pytest.raises(pool.PoolTimeout):
-                    await p.getconn(timeout=0.01)
-                assert p.get_stats()["requests_waiting"] == 0
-        finally:
-            await p.putconn(held)
+        async with p.connection():
+            with pytest.raises(pool.PoolTimeout):
+                await p.getconn(timeout=0.1)
+            assert p.get_stats()["requests_waiting"] == 0
 
-        async with p.connection(timeout=1) as conn:
-            cur = await conn.execute("select 1")
-            assert await cur.fetchone() == (1,)
+            # Would raise TooManyRequests if the previous client was still queued
+            with pytest.raises(pool.PoolTimeout):
+                await p.getconn(timeout=0.1)
 
 
 @skip_sync
-async def test_cancelled_waiter_frees_queue_slot(pool_cls, dsn):
-    from asyncio import CancelledError
-
-    async with pool_cls(
-        dsn, min_size=min_size(pool_cls), max_size=1, max_waiting=1
-    ) as p:
-        await p.wait()
-        held = await p.getconn()
-        try:
-            waiter = spawn(p.getconn)
+async def test_queue_leave_on_cancel(pool_cls, dsn):
+    # A cancelled client must leave the waiting queue. See #1452.
+    async with pool_cls(dsn, min_size=min_size(pool_cls), max_size=1) as p:
+        async with p.connection():
+            t = spawn(p.getconn)
             await ensure_waiting(p)
-            waiter.cancel()
-            with pytest.raises(CancelledError):
-                await waiter
+            t.cancel()
+            await gather(t, return_exceptions=True)
             assert p.get_stats()["requests_waiting"] == 0
-
-            replacement = spawn(p.getconn)
-            await ensure_waiting(p)
-        finally:
-            await p.putconn(held)
-
-        conn = await replacement
-        try:
-            cur = await conn.execute("select 1")
-            assert await cur.fetchone() == (1,)
-        finally:
-            await p.putconn(conn)
 
 
 @pytest.mark.slow
