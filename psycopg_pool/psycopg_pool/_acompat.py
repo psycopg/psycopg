@@ -10,6 +10,7 @@ when generating the sync version.
 
 from __future__ import annotations
 
+import sys
 import time
 import queue
 import asyncio
@@ -126,13 +127,25 @@ def spawn(
     return t
 
 
+def current_task_cancelling() -> bool:
+    """
+    Return `!True` if the current task was requested to cancel.
+
+    The information is not available before Python 3.11: return `!False` there.
+    """
+    if sys.version_info >= (3, 11):
+        return bool((t := asyncio.current_task()) and t.cancelling())
+    else:
+        return False
+
+
 async def agather(
     *tasks: asyncio.Task[Any], timeout: float | None = None, timeout_hint: str = ""
 ) -> None:
     """
     Equivalent to asyncio.gather or Thread.join()
     """
-    wait = asyncio.gather(*tasks)
+    wait = asyncio.gather(*tasks, return_exceptions=True)
     try:
         if timeout is not None:
             await asyncio.wait_for(asyncio.shield(wait), timeout=timeout)

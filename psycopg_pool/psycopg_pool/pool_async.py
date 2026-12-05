@@ -33,6 +33,8 @@ from .sched_async import AsyncScheduler
 if True:  # ASYNC
     import asyncio
 
+    from ._acompat import current_task_cancelling
+
     # The exceptions that we need to capture in order to keep the pool
     # consistent and avoid losing connections on errors in callers code.
     CLIENT_EXCEPTIONS = (Exception, asyncio.CancelledError)
@@ -705,6 +707,14 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
                 logger.warning(
                     "task run %s failed: %s: %s", task, ex.__class__.__name__, ex
                 )
+
+            if True:  # ASYNC
+                # If the worker was cancelled, let it end, even if the task
+                # handled the cancellation as a failure of its operation:
+                # otherwise the worker would go back to wait for more work
+                # and asyncio.run() would wait for it forever (#1502).
+                if current_task_cancelling():
+                    raise asyncio.CancelledError
 
     async def _connect(self, timeout: float | None = None) -> ACT:
         """Return a new connection configured for the pool."""
