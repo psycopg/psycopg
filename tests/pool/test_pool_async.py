@@ -756,6 +756,63 @@ async def test_check_idle(dsn):
             assert conn.info.transaction_status == TransactionStatus.IDLE
 
 
+async def test_check_close_broken(dsn):
+    async def check(conn):
+        raise ValueError("no good")
+
+    async with pool.AsyncConnectionPool(dsn, min_size=2) as p:
+        await p.wait(1.0)
+        conns = list(p._pool)
+        p.check_connection = check  # type: ignore[method-assign]
+        await p.check()
+        assert all(conn.closed for conn in conns)
+        await p.wait(1.0)
+
+
+@skip_sync
+async def test_check_cancelled(dsn):
+    # Cancelling check() must not lose connections. See #1466.
+    from asyncio import CancelledError
+
+    async def slow_check(conn):
+        await asleep(0.2)
+
+    async with pool.AsyncConnectionPool(dsn, min_size=3) as p:
+        await p.wait(1.0)
+        p.check_connection = slow_check  # type: ignore[method-assign]
+
+        t = spawn(p.check)
+        await asleep(0.1)
+        t.cancel()
+        with pytest.raises(CancelledError):
+            await t
+
+        stats = p.get_stats()
+        assert stats["pool_available"] == 3
+        assert not stats.get("connections_lost")
+
+
+@pytest.mark.parametrize("meth", ["check_connection", "_close_connection"])
+async def test_check_interrupted(dsn, meth):
+    # Interrupting check(), either checking a connection or closing an
+    # expired one, must not lose connections. See #1466.
+    async with pool.AsyncConnectionPool(dsn, min_size=3) as p:
+        await p.wait(1.0)
+        p._pool[-1]._expire_at = 0  # the first to be checked
+        orig = getattr(p, meth)
+
+        async def interrupt(conn):
+            setattr(p, meth, orig)
+            raise KeyboardInterrupt
+
+        setattr(p, meth, interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            await p.check()
+
+        await p.wait(2.0)
+        assert p.get_stats()["pool_available"] == 3
+
+
 @pytest.mark.crdb_skip("pg_terminate_backend")
 async def test_connect_no_check(dsn):
     async with pool.AsyncConnectionPool(dsn, min_size=2) as p:

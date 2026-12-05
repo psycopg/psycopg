@@ -755,6 +755,41 @@ def test_check_idle(dsn):
             assert conn.info.transaction_status == TransactionStatus.IDLE
 
 
+def test_check_close_broken(dsn):
+
+    def check(conn):
+        raise ValueError("no good")
+
+    with pool.ConnectionPool(dsn, min_size=2) as p:
+        p.wait(1.0)
+        conns = list(p._pool)
+        p.check_connection = check  # type: ignore[method-assign]
+        p.check()
+        assert all((conn.closed for conn in conns))
+        p.wait(1.0)
+
+
+@pytest.mark.parametrize("meth", ["check_connection", "_close_connection"])
+def test_check_interrupted(dsn, meth):
+    # Interrupting check(), either checking a connection or closing an
+    # expired one, must not lose connections. See #1466.
+    with pool.ConnectionPool(dsn, min_size=3) as p:
+        p.wait(1.0)
+        p._pool[-1]._expire_at = 0  # the first to be checked
+        orig = getattr(p, meth)
+
+        def interrupt(conn):
+            setattr(p, meth, orig)
+            raise KeyboardInterrupt
+
+        setattr(p, meth, interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            p.check()
+
+        p.wait(2.0)
+        assert p.get_stats()["pool_available"] == 3
+
+
 @pytest.mark.crdb_skip("pg_terminate_backend")
 def test_connect_no_check(dsn):
     with pool.ConnectionPool(dsn, min_size=2) as p:
