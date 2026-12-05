@@ -29,6 +29,9 @@ Psycopg 3.3.10 (unreleased)
 - Don't try to resolve a ``host`` starting with ``@`` as a hostname: libpq
   connects to it as a Unix-domain socket in the abstract namespace
   (:ticket:`#1524`).
+- Pass the notices received while connecting to the first handler added with
+  `~Connection.add_notice_handler()`. Previously they were lost
+  (:ticket:`#1291`).
 
 
 Current release
