@@ -231,6 +231,9 @@ class FinishedPGconn:
     def pipeline_sync(self) -> NoReturn:
         self._raise()
 
+    def send_pipeline_sync(self) -> NoReturn:
+        self._raise()
+
     def send_flush_request(self) -> NoReturn:
         self._raise()
 

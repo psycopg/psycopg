@@ -751,6 +751,13 @@ else:
     PQpipelineSync = not_supported_before("PQpipelineSync", 140000)
     PQsendFlushRequest = not_supported_before("PQsendFlushRequest", 140000)
 
+if libpq_version >= 170000:
+    PQsendPipelineSync = pq.PQsendPipelineSync
+    PQsendPipelineSync.argtypes = [PGconn_ptr]
+    PQsendPipelineSync.restype = c_int
+else:
+    PQsendPipelineSync = not_supported_before("PQsendPipelineSync", 170000)
+
 
 # 33.18. SSL Support
 
