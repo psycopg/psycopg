@@ -220,6 +220,19 @@ def test_queue_size(pool_cls, dsn):
     assert p.get_stats()["requests_errors"] == 1
 
 
+def test_queue_leave_on_timeout(pool_cls, dsn):
+    # A client timing out must leave the waiting queue. See #1452.
+    with pool_cls(dsn, min_size=min_size(pool_cls), max_size=1, max_waiting=1) as p:
+        with p.connection():
+            with pytest.raises(pool.PoolTimeout):
+                p.getconn(timeout=0.1)
+            assert p.get_stats()["requests_waiting"] == 0
+
+            # Would raise TooManyRequests if the previous client was still queued
+            with pytest.raises(pool.PoolTimeout):
+                p.getconn(timeout=0.1)
+
+
 @pytest.mark.slow
 @pytest.mark.timing
 @pytest.mark.crdb_skip("backend pid")

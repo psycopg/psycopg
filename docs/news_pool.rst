@@ -18,6 +18,9 @@ psycopg_pool 3.3.4 (unreleased)
 - Fix the count of connections in `NullConnectionPool` becoming negative
   after a failed `~NullConnectionPool.wait()`.
 - Don't grow the pool when calling `~ConnectionPool.check()` (:ticket:`#1434`).
+- Remove clients from the waiting queue as soon as they time out or are
+  cancelled; they could cause spurious `TooManyRequests` errors
+  (:ticket:`#1452`).
 - Don't swallow cancellation in `~ConnectionPool.check()` and don't lose
   connections if it is interrupted (:ticket:`#1466`).
 - Allow calling `~ConnectionPool.wait()` again after cancellation or interruption,
