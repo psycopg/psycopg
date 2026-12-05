@@ -822,7 +822,20 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
         """
         Return a connection to the pool after usage.
         """
-        await self._reset_connection(conn)
+        try:
+            await self._reset_connection(conn)
+        except asyncio.CancelledError:  # ASYNC
+            # The connection was discarded: make sure to replace it, but
+            # don't swallow the cancellation.
+            await self._add_or_replace_connection(conn, from_getconn=from_getconn)
+            raise
+
+        await self._add_or_replace_connection(conn, from_getconn=from_getconn)
+
+    async def _add_or_replace_connection(self, conn: ACT, from_getconn: bool) -> None:
+        """
+        Add a connection to the pool after reset, or replace it if unusable.
+        """
         if from_getconn:
             if conn.pgconn.transaction_status == TransactionStatus.UNKNOWN:
                 self._stats.incr(self._CONNECTIONS_LOST)
@@ -911,6 +924,13 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
             logger.warning("rolling back returned connection: %s", conn)
             try:
                 await conn.rollback()
+            except asyncio.CancelledError:  # ASYNC
+                # If the task running the rollback is cancelled, which might
+                # be the client's, discard the connection but don't swallow
+                # the cancellation.
+                logger.warning("rollback cancelled. Discarding connection %s", conn)
+                await self._close_connection(conn)
+                raise
             except CLIENT_EXCEPTIONS as ex:
                 logger.warning(
                     "rollback failed: %s: %s. Discarding connection %s",

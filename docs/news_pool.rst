@@ -31,6 +31,8 @@ psycopg_pool 3.3.4 (unreleased)
   `asyncio.run()` waiting for it forever (:ticket:`#1502`).
 - Fix pool stats losing updates in multithreaded programs, especially on
   free-threaded Python (:ticket:`#1512`).
+- Don't swallow the cancellation of a task returning to the pool a connection
+  in a transaction (:ticket:`#1533`).
 
 
 Current release

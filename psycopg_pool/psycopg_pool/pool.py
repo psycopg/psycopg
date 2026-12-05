@@ -735,6 +735,13 @@ class ConnectionPool(Generic[CT], BasePool):
         Return a connection to the pool after usage.
         """
         self._reset_connection(conn)
+
+        self._add_or_replace_connection(conn, from_getconn=from_getconn)
+
+    def _add_or_replace_connection(self, conn: CT, from_getconn: bool) -> None:
+        """
+        Add a connection to the pool after reset, or replace it if unusable.
+        """
         if from_getconn:
             if conn.pgconn.transaction_status == TransactionStatus.UNKNOWN:
                 self._stats.incr(self._CONNECTIONS_LOST)

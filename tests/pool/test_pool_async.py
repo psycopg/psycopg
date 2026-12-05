@@ -368,6 +368,32 @@ async def test_fail_rollback_close(dsn, caplog, monkeypatch):
     assert "BAD" in caplog.records[2].message
 
 
+@skip_sync
+async def test_putconn_cancelled_in_rollback(dsn, monkeypatch):
+    # Don't swallow the cancellation of a task returning a connection.
+    from asyncio import CancelledError
+
+    async def slow_rollback():
+        await asleep(1.0)
+
+    async with pool.AsyncConnectionPool(dsn, min_size=1) as p:
+        conn = await p.getconn()
+        monkeypatch.setattr(conn, "rollback", slow_rollback)
+        await conn.execute("select 1")
+
+        t = spawn(p.putconn, args=(conn,))
+        await asleep(0.1)
+        t.cancel()
+        with pytest.raises(CancelledError):
+            await t
+
+        # The connection is replaced by a new one
+        assert conn.closed
+        async with p.connection(timeout=1.0) as conn2:
+            await conn2.execute("select 1")
+        assert p.get_stats()["pool_size"] == 1
+
+
 async def test_del_no_warning(dsn, recwarn, gc_collect):
     p = pool.AsyncConnectionPool(dsn, min_size=2, open=False)
     await p.open()
