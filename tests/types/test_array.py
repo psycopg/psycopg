@@ -220,6 +220,33 @@ def test_dump_list_int(conn, obj, want):
     assert cur.fetchone()[0]
 
 
+@pytest.mark.parametrize("fmt_in", PyFormat)
+@pytest.mark.parametrize(
+    "obj, want",
+    [
+        ([1, 2], "int2"),
+        ([None, 1, None], "int2"),
+        ([-(2**15), 2**15 - 1], "int2"),
+        ([2**15, 1], "int4"),
+        ([1, -(2**15) - 1], "int4"),
+        ([[1, None], [None, 2**15]], "int4"),
+        ([[[1]], [[-(2**31)]]], "int4"),
+        ([2**31, None], "int8"),
+        ([[1], [-(2**31) - 1]], "int8"),
+        ([-(2**63), 2**63 - 1], "int8"),
+        ([1, 2**63], "numeric"),
+        ([-(2**63) - 1, 1], "numeric"),
+        ([[1, 2**100], [None, 3]], "numeric"),
+        ([True, False], "bool"),
+        ([[None, 1.0], [2.0, None]], "float8"),
+        ([[None, b"a"], [b"b", None]], "bytea"),
+    ],
+)
+def test_dump_list_element_type(fmt_in, obj, want):
+    dumper = Transformer().get_dumper(obj, fmt_in)
+    assert dumper.oid == builtins[want].array_oid
+
+
 @pytest.mark.parametrize(
     "input",
     [

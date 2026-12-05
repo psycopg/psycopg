@@ -556,7 +556,7 @@ _dump_binary: Callable[[list[Any], "type[list[Any]]", "Dumper | None"], Buffer]
 
 # Override functions with fast versions if available
 if _psycopg:
-    _find_element = _find_element_py
+    _find_element = _psycopg.array_find_element
     _dump_text = _psycopg.array_dump_text
     _dump_binary = _psycopg.array_dump_binary
 else:

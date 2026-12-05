@@ -8,11 +8,13 @@ import cython
 
 from cpython.mem cimport PyMem_Free, PyMem_Realloc
 from cpython.ref cimport Py_INCREF
+from libc.limits cimport LLONG_MAX, LLONG_MIN
 from libc.stdint cimport int32_t, uint32_t
 from libc.string cimport strchr
 from cpython.list cimport PyList_Append, PyList_Check, PyList_GET_ITEM, PyList_GET_SIZE
 from cpython.list cimport PyList_New, PyList_SET_ITEM
-from cpython.object cimport PyObject
+from cpython.long cimport PyLong_AsLongLongAndOverflow
+from cpython.object cimport Py_TYPE, PyObject
 from cpython.sequence cimport PySequence_Fast, PySequence_Fast_GET_ITEM
 from cpython.sequence cimport PySequence_Fast_GET_SIZE
 from cpython.bytearray cimport PyByteArray_AS_STRING, PyByteArray_FromStringAndSize
@@ -314,6 +316,127 @@ cdef object _array_load_binary_rec(
             PyList_SET_ITEM(out, i, val)
 
     return out
+
+
+cdef struct ArrayFindElement:
+    # The type of the items found so far and the last item found
+    PyObject *type
+    PyObject *item
+    # If the items are int (no subclass) the range of the values found
+    int is_int
+    long long imin
+    long long imax
+
+
+cdef struct ArrayFindPath:
+    # The lists being scanned, from the innermost to the outermost
+    PyObject *L
+    ArrayFindPath *parent
+
+
+cdef object _find_element_py = None
+
+
+def array_find_element(obj, tx, format):
+    """
+    Find the first non-null element of a possibly nested list.
+
+    Only deal with the frequent case of items all of the same type: leave
+    the others to the Python implementation.
+    """
+    cdef ArrayFindElement state
+    state.type = state.item = NULL
+    state.is_int = 0
+    state.imin = state.imax = 0
+
+    if PyList_Check(obj):
+        if _array_find_element_rec(<PyObject *>obj, &state, NULL):
+            if state.type is NULL:
+                return None
+            elif not state.is_int:
+                return <object>state.item
+            elif state.imin >= 0:
+                return state.imax
+            else:
+                # -(imin + 1) can't overflow
+                return max(state.imax, -(state.imin + 1))
+
+    global _find_element_py
+    if _find_element_py is None:
+        from psycopg.types.array import _find_element_py as f
+        _find_element_py = f
+    return _find_element_py(obj, tx, format)
+
+
+cdef int _array_find_element_rec(
+    PyObject *L, ArrayFindElement *state, ArrayFindPath *parent
+) except -1:
+    """
+    Scan the items of a list looking for the element to return.
+
+    Return 1 on success, 0 if the list is not of the simple type we handle.
+
+    No Python code runs during the scan, so the pointers are safely borrowed.
+    """
+    cdef ArrayFindPath path
+    path.L = L
+    path.parent = parent
+
+    # The same list can appear more than once, as long as not in itself.
+    while parent is not NULL:
+        if parent.L is L:
+            raise e.DataError("cannot dump a recursive list")
+        parent = parent.parent
+
+    cdef PyObject *int_type = <PyObject *>int
+    cdef PyObject *none = <PyObject *>None
+    cdef PyObject *item
+    cdef PyObject *type
+    cdef long long val
+    cdef int overflow
+    cdef int rv
+    cdef Py_ssize_t i = 0
+
+    while i < PyList_GET_SIZE(<object>L):
+        item = PyList_GET_ITEM(<object>L, i)
+        i += 1
+        if item is none:
+            continue
+
+        type = <PyObject *>Py_TYPE(<object>item)
+        if type is not state.type:
+            if PyList_Check(<object>item):
+                _enter_list()
+                try:
+                    rv = _array_find_element_rec(item, state, &path)
+                finally:
+                    Py_LeaveRecursiveCall()
+                if not rv:
+                    return 0
+                continue
+
+            # Lists of mixed types
+            if state.type is not NULL:
+                return 0
+
+            state.type = type
+            if type is int_type:
+                state.is_int = 1
+                state.imin = LLONG_MAX
+                state.imax = LLONG_MIN
+
+        state.item = item
+        if state.is_int:
+            val = PyLong_AsLongLongAndOverflow(<object>item, &overflow)
+            # Number too large: it will be dumped as numeric
+            if overflow:
+                return 0
+            if val < state.imin:
+                state.imin = val
+            if val > state.imax:
+                state.imax = val
+
+    return 1
 
 
 def array_dump_binary(obj, cls, sub_dumper) -> bytearray:
