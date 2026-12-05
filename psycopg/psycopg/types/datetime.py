@@ -949,7 +949,21 @@ def register_infinity_adapters(context: AdaptContext | None = None) -> None:
 
         register_infinity_adapters(conn)
 
-    :type context: `~psycopg.abc.AdaptContext` | `!None`
+    Note that, after registration, `date.min`, `date.max`, `datetime.min`,
+    and `datetime.max` cannot be used to represent finite values anymore, as
+    they are dumped as infinity. Finite values which are valid in PostgreSQL
+    but out of the Python range, such as the date `12000-01-01`, are not
+    flattened to `date.max` or `datetime.max`: loading them keeps raising
+    `DataError`, consistently with the asyncpg behaviour, and to avoid
+    changing their value silently on a round trip.
+
+    :param context: The context where to register the adapters. If `!None`,
+        register them globally.
+
+    .. note::
+
+        Registering the adapters globally doesn't affect connections already
+        created.
     """
     adapters = context.adapters if context else postgres.adapters
 

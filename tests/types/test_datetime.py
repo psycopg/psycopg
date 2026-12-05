@@ -5,6 +5,7 @@ import pytest
 
 from psycopg import DataError, pq, sql
 from psycopg.adapt import PyFormat
+from psycopg.types.datetime import register_infinity_adapters
 
 crdb_skip_datestyle = pytest.mark.crdb("skip", reason="set datestyle/intervalstyle")
 crdb_skip_negative_interval = pytest.mark.crdb("skip", reason="negative interval")
@@ -164,159 +165,111 @@ class TestDate:
 class TestInfinityAdapters:
     @pytest.mark.parametrize("fmt_in", PyFormat)
     def test_dump_date_infinity(self, conn, fmt_in):
-        from datetime import date
-
-        from psycopg.types.datetime import register_infinity_adapters
-
         cur = conn.cursor()
         register_infinity_adapters(cur)
         rec = cur.execute(
             f"select %{fmt_in.value}::text, %{fmt_in.value}::text",
-            (date.max, date.min),
+            (dt.date.max, dt.date.min),
         ).fetchone()
         assert rec == ("infinity", "-infinity")
 
     @pytest.mark.parametrize("fmt_out", pq.Format)
     def test_load_date_infinity(self, conn, fmt_out):
-        from datetime import date
-
-        from psycopg.types.datetime import register_infinity_adapters
-
         cur = conn.cursor(binary=fmt_out)
         register_infinity_adapters(cur)
         rec = cur.execute("select 'infinity'::date, '-infinity'::date").fetchone()
-        assert rec == (date.max, date.min)
+        assert rec == (dt.date.max, dt.date.min)
 
     @pytest.mark.parametrize("fmt_in", PyFormat)
     def test_dump_timestamp_infinity(self, conn, fmt_in):
-        from datetime import datetime
-
-        from psycopg.types.datetime import register_infinity_adapters
-
         cur = conn.cursor()
         register_infinity_adapters(cur)
         rec = cur.execute(
             f"select %{fmt_in.value}::text, %{fmt_in.value}::text",
-            (datetime.max, datetime.min),
+            (dt.datetime.max, dt.datetime.min),
         ).fetchone()
         assert rec == ("infinity", "-infinity")
 
     @pytest.mark.parametrize("fmt_out", pq.Format)
     def test_load_timestamp_infinity(self, conn, fmt_out):
-        from datetime import datetime
-
-        from psycopg.types.datetime import register_infinity_adapters
-
         cur = conn.cursor(binary=fmt_out)
         register_infinity_adapters(cur)
         rec = cur.execute(
             "select 'infinity'::timestamp, '-infinity'::timestamp"
         ).fetchone()
-        assert rec == (datetime.max, datetime.min)
+        assert rec == (dt.datetime.max, dt.datetime.min)
 
     @pytest.mark.parametrize("fmt_in", PyFormat)
     def test_dump_timestamptz_infinity(self, conn, fmt_in):
-        from datetime import datetime, timezone
-
-        from psycopg.types.datetime import register_infinity_adapters
-
+        utc = dt.timezone.utc
         cur = conn.cursor()
         register_infinity_adapters(cur)
         rec = cur.execute(
             f"select %{fmt_in.value}::text, %{fmt_in.value}::text",
             (
-                datetime.max.replace(tzinfo=timezone.utc),
-                datetime.min.replace(tzinfo=timezone.utc),
+                dt.datetime.max.replace(tzinfo=utc),
+                dt.datetime.min.replace(tzinfo=utc),
             ),
         ).fetchone()
         assert rec == ("infinity", "-infinity")
 
     @pytest.mark.parametrize("fmt_out", pq.Format)
     def test_load_timestamptz_infinity(self, conn, fmt_out):
-        from datetime import datetime, timezone
-
-        from psycopg.types.datetime import register_infinity_adapters
-
+        utc = dt.timezone.utc
         cur = conn.cursor(binary=fmt_out)
         register_infinity_adapters(cur)
         rec = cur.execute(
             "select 'infinity'::timestamptz, '-infinity'::timestamptz"
         ).fetchone()
         assert rec == (
-            datetime.max.replace(tzinfo=timezone.utc),
-            datetime.min.replace(tzinfo=timezone.utc),
+            dt.datetime.max.replace(tzinfo=utc),
+            dt.datetime.min.replace(tzinfo=utc),
         )
 
-    def test_register_infinity_adapters_global(self, monkeypatch):
-        # Registering without a context targets the global adapters map.
-        # Swap it for an isolated copy so the test cannot leak state.
-        from datetime import date, datetime
+    @pytest.mark.parametrize("fmt_out", pq.Format)
+    @pytest.mark.parametrize(
+        "expr",
+        [
+            "'12000-01-01'::date",
+            "'12000-01-01'::timestamp",
+            "'12000-01-01'::timestamptz",
+        ],
+    )
+    def test_load_out_of_range_raises(self, conn, fmt_out, expr):
+        # Finite values out of the Python range are not flattened to max/min:
+        # they would be indistinguishable from infinity when dumped back.
+        cur = conn.cursor(binary=fmt_out)
+        register_infinity_adapters(cur)
+        with pytest.raises(DataError, match="too large"):
+            cur.execute(f"select {expr}").fetchone()
 
-        from psycopg import postgres
-        from psycopg.pq import Format
-        from psycopg._oids import DATE_OID, TIMESTAMP_OID, TIMESTAMPTZ_OID
-        from psycopg.adapt import PyFormat
-        from psycopg._adapters_map import AdaptersMap
-        from psycopg.types.datetime import (
-            DateBinaryInfinityDumper,
-            DateBinaryInfinityLoader,
-            DateInfinityDumper,
-            DateInfinityLoader,
-            DatetimeBinaryInfinityDumper,
-            DatetimeInfinityDumper,
-            TimestampBinaryInfinityLoader,
-            TimestampInfinityLoader,
-            TimestamptzBinaryInfinityLoader,
-            TimestamptzInfinityLoader,
-            register_infinity_adapters,
-        )
-
-        monkeypatch.setattr(
-            postgres, "adapters", AdaptersMap(template=postgres.adapters)
-        )
+    def test_register_infinity_adapters_global(self, conn_cls, dsn, global_adapters):
+        # Registering without a context targets the global adapters: check
+        # that a connection created afterwards uses the new adapters.
+        utc = dt.timezone.utc
         register_infinity_adapters()
-        assert postgres.adapters.get_dumper(date, PyFormat.TEXT) is DateInfinityDumper
-        assert (
-            postgres.adapters.get_dumper(date, PyFormat.BINARY)
-            is DateBinaryInfinityDumper
-        )
-        assert (
-            postgres.adapters.get_dumper(datetime, PyFormat.TEXT)
-            is DatetimeInfinityDumper
-        )
-        assert (
-            postgres.adapters.get_dumper(datetime, PyFormat.BINARY)
-            is DatetimeBinaryInfinityDumper
-        )
-        assert postgres.adapters.get_loader(DATE_OID, Format.TEXT) is DateInfinityLoader
-        assert (
-            postgres.adapters.get_loader(DATE_OID, Format.BINARY)
-            is DateBinaryInfinityLoader
-        )
-        assert (
-            postgres.adapters.get_loader(TIMESTAMP_OID, Format.TEXT)
-            is TimestampInfinityLoader
-        )
-        assert (
-            postgres.adapters.get_loader(TIMESTAMP_OID, Format.BINARY)
-            is TimestampBinaryInfinityLoader
-        )
-        assert (
-            postgres.adapters.get_loader(TIMESTAMPTZ_OID, Format.TEXT)
-            is TimestamptzInfinityLoader
-        )
-        assert (
-            postgres.adapters.get_loader(TIMESTAMPTZ_OID, Format.BINARY)
-            is TimestamptzBinaryInfinityLoader
-        )
-        assert (
-            postgres.adapters.get_dumper(datetime, PyFormat.TEXT)
-            is DatetimeInfinityDumper
-        )
-        assert (
-            postgres.adapters.get_dumper(datetime, PyFormat.BINARY)
-            is DatetimeBinaryInfinityDumper
-        )
+
+        with conn_cls.connect(dsn) as conn:
+            for fmt_out in pq.Format:
+                cur = conn.cursor(binary=fmt_out)
+                rec = cur.execute(
+                    "select 'infinity'::date, '-infinity'::date,"
+                    " 'infinity'::timestamp, '-infinity'::timestamp,"
+                    " 'infinity'::timestamptz, '-infinity'::timestamptz"
+                ).fetchone()
+                assert rec == (
+                    dt.date.max,
+                    dt.date.min,
+                    dt.datetime.max,
+                    dt.datetime.min,
+                    dt.datetime.max.replace(tzinfo=utc),
+                    dt.datetime.min.replace(tzinfo=utc),
+                )
+
+                rec = cur.execute(
+                    "select %b::text, %b::text", (dt.date.max, dt.date.min)
+                ).fetchone()
+                assert rec == ("infinity", "-infinity")
 
 
 class TestDatetime:

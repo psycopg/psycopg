@@ -301,6 +301,31 @@ or the time 24:00 to 00:00) and write a subclass of the default loaders
 implementing the added capability; please see :ref:`this example
 <adapt-example-inf-date>` for a reference.
 
+If you only need to handle the special values "infinity" and "-infinity" you
+can use the `~psycopg.types.datetime.register_infinity_adapters()` function,
+which maps `~datetime.date.max`/`~datetime.datetime.max` to `"infinity"` and
+`~datetime.date.min`/`~datetime.datetime.min` to `"-infinity"`, following the
+convention used by asyncpg::
+
+    from psycopg.types.datetime import register_infinity_adapters
+
+    register_infinity_adapters(conn)
+
+    conn.execute("select 'infinity'::date").fetchone()
+    # (datetime.date(9999, 12, 31),)
+
+The function can be called on a connection or a cursor, or without argument
+to register the adapters globally; in this case it won't affect connections
+created before the call. After the registration, `~datetime.date.max`,
+`~datetime.date.min`, `~datetime.datetime.max`, and `~datetime.datetime.min`
+are dumped as "infinity"/"-infinity", so they cannot be used to represent
+finite values anymore. Timestamps with timezone load as UTC datetimes, as an
+infinite timestamp has no timezone. Finite values out of the Python range,
+such as the date `12000-01-01`, are not mapped to the `!min`/`!max` values:
+loading them still raises `!DataError`.
+
+.. versionadded:: 3.3.7
+
 
 .. index::
     single: DateStyle
