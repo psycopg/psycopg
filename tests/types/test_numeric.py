@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 import enum
 import decimal
 from math import exp, isinf, isnan
@@ -11,6 +12,7 @@ import psycopg
 from psycopg import pq, sql
 from psycopg.abc import Buffer
 from psycopg.adapt import PyFormat, Transformer
+from psycopg.types.numeric import DecimalBinaryDumper as PyDecimalBinaryDumper
 from psycopg.types.numeric import Float4, FloatLoader, Int2, Int4, Int8
 from psycopg.types.numeric import Int8BinaryDumper, Int8Dumper, Oid
 
@@ -777,3 +779,220 @@ def test_oid_lookup(conn, typename, fmt_out):
     dumper = conn.adapters.get_dumper_by_oid(conn.adapters.types[typename].oid, fmt_out)
     assert dumper.oid == conn.adapters.types[typename].oid
     assert dumper.format == fmt_out
+
+
+@pytest.fixture(scope="module")
+def _psycopg_c():
+    return pytest.importorskip("psycopg_c._psycopg")
+
+
+def test_fast_decimal_abi_supported(_psycopg_c):
+    # ideally all supported 64 bit platforms can use decimal fast path
+    # bark in CI if the runtime ABI guard disabled it
+    if sys.implementation.name == "cpython" and sys.maxsize > 2**32:
+        assert _psycopg_c._USE_FAST_DECIMAL is True
+
+
+@pytest.fixture(params=["fast", "slow"])
+def dumper_cls(_psycopg_c, request):
+    if request.param == "slow":
+        return _psycopg_c._SlowDecimalBinaryDumper
+    if not _psycopg_c._USE_FAST_DECIMAL:
+        pytest.skip("fast decimal dumper not available")
+    return _psycopg_c._FastDecimalBinaryDumper
+
+
+# fast path should be usable on inherited classes
+class Money(Decimal):
+    pass
+
+
+def decimal_from_string(klass, s):
+    """
+    Helper to work around _pydecimal.Decimal issue
+    with huge string arguments within postgres limits.
+    """
+    # 150000 limit ~ 131,072 before + 16,383 after
+    if not (64 <= len(s) <= 150000):
+        return klass(s)
+    pydec = sys.modules.get("_pydecimal")
+    if pydec is None or not issubclass(klass, pydec.Decimal):
+        return klass(s)
+    s_clean = s.strip().lower()
+    sign = 0
+    if s_clean.startswith(("+", "-")):
+        sign = 1 if s_clean[0] == "-" else 0
+        s_clean = s_clean[1:]
+    if "e" in s_clean:
+        s_clean, exp_str = s_clean.split("e", 1)
+        exp = int(exp_str)
+    else:
+        exp = 0
+    intpart, _, fracpart = s_clean.partition(".")
+    raw_digits = intpart + fracpart
+    if not raw_digits or not raw_digits.isdigit():
+        # delegate issues with chars to normal ctor call
+        return klass(s)
+    digits = tuple(map(int, raw_digits))
+    return klass((sign, digits, exp - len(fracpart)))
+
+
+def test_slow_fast_behavior(_psycopg_c):
+    if not _psycopg_c._USE_FAST_DECIMAL:
+        # default dumpers point to slow
+        assert _psycopg_c.DecimalBinaryDumper == _psycopg_c._SlowDecimalBinaryDumper
+        assert _psycopg_c.NumericBinaryDumper == _psycopg_c._SlowNumericBinaryDumper
+        # fast cannot be instantiated
+        with pytest.raises(RuntimeError):
+            _psycopg_c._FastDecimalBinaryDumper(Decimal)
+        with pytest.raises(RuntimeError):
+            _psycopg_c._FastNumericBinaryDumper(Decimal)
+    else:
+        # default dumpers point to fast
+        assert _psycopg_c.DecimalBinaryDumper == _psycopg_c._FastDecimalBinaryDumper
+        assert _psycopg_c.NumericBinaryDumper == _psycopg_c._FastNumericBinaryDumper
+        # _FastDecimalBinaryDumper should accept Decimal like
+        val = _psycopg_c._FastDecimalBinaryDumper(Decimal).dump(Decimal())
+        assert val == b"\x00" * 8
+        val = _psycopg_c._FastDecimalBinaryDumper(Money).dump(Money())
+        assert val == b"\x00" * 8
+        # and raise on others
+        with pytest.raises(TypeError):
+            _psycopg_c._FastDecimalBinaryDumper(Decimal).dump(123)
+        # _FastNumericBinaryDumper should accept Decimal and int like
+        val = _psycopg_c._FastNumericBinaryDumper(Decimal).dump(Decimal())
+        assert val == b"\x00" * 8
+        val = _psycopg_c._FastNumericBinaryDumper(Money).dump(Money())
+        assert val == b"\x00" * 8
+        val = _psycopg_c._FastNumericBinaryDumper(int).dump(0)
+        assert val == b"\x00\x01" + b"\x00" * 8
+        # and raise on others
+        with pytest.raises(TypeError):
+            _psycopg_c._FastNumericBinaryDumper(Decimal).dump("123")
+
+
+@pytest.mark.parametrize(
+    "digits_len",
+    [1, 2, 3, 4, 7, 8, 9, 15, 16, 18, 19, 20, 27, 28, 37, 38, 39, 57, 76, 77],
+)
+@pytest.mark.parametrize("exp", [-9, -8, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 8, 9])
+@pytest.mark.parametrize("sign", ["", "-"])
+@pytest.mark.parametrize("klass", [Decimal, Money])
+def test_decimal_binary_dumper_exhaustive(dumper_cls, digits_len, exp, sign, klass):
+    pattern = "".join(str((i % 9) + 1) for i in range(digits_len))
+    val = decimal_from_string(klass, f"{sign}{pattern}e{exp}")
+    cval = dumper_cls(klass).dump(val)
+    pyval = PyDecimalBinaryDumper(klass).dump(val) or bytes()
+    assert bytes(cval) == bytes(pyval)
+
+
+@pytest.mark.parametrize("zeros_tail", [1, 2, 3, 4, 5, 8, 15, 19, 20, 25])
+@pytest.mark.parametrize("exp", [-8, -3, -2, -1, 0, 1, 2, 3, 8])
+@pytest.mark.parametrize("klass", [Decimal, Money])
+def test_decimal_binary_dumper_trailing_zeros(dumper_cls, zeros_tail, exp, klass):
+    val = decimal_from_string(klass, f"12345{'0' * zeros_tail}e{exp}")
+    cval = dumper_cls(klass).dump(val)
+    pyval = PyDecimalBinaryDumper(klass).dump(val) or bytes()
+    assert bytes(cval) == bytes(pyval)
+
+
+@pytest.mark.parametrize(
+    "num",
+    [
+        # libmpdec
+        # zero
+        "0",
+        "-0",
+        "0.00000",
+        "-0.00000",
+        "0e10",
+        "0e-10",
+        # leading / trailing zero digits
+        "1",
+        "-1",
+        "10",
+        "100",
+        "1000",
+        "10000",
+        "100000",
+        "0.1",
+        "0.01",
+        "0.001",
+        "0.0001",
+        "0.00001",
+        "1e20",
+        "1e-20",
+        "1e100",
+        "1e-100",
+        # limb check
+        "9" * 19,  # one full limb
+        "9" * 38,  # 2 full limbs
+        "9" * 39,  # 2 full limbs + 1 digit
+        "9" * 77,  # 4 full limbs + 1 digit (heap allocation)
+        # special values
+        "NaN",
+        "-NaN",
+        "sNaN",
+        "-sNaN",
+        "Infinity",
+        "-Infinity",
+        # correct zero detection
+        "0.0" + "0" * 77,
+        "-0.0" + "0" * 77,
+        # postgres limits
+        # max dscale = 16383
+        "0." + "0" * 16382 + "1",  # smallest possible positive number in postgres
+        "1." + "9" * 16383,  # max dscale with payload
+        "0." + "0" * 16383,  # zero with max dscale
+        # max weight = 32767, ndigits up to 32768 (before decimal point) + frac digits
+        "9" * (32768 * 4),  # 131072 nines -> 32768 blocks, weight = 32767 (max integer)
+        "9" * (32767 * 4 + 1),  # 131069 nines -> 32768 blocks, weight = 32767
+        "1" + "0" * (32767 * 4),  # 131069 digits, trimmed to 1 block, weight = 32767
+        "1" + "0" * (32766 * 4) + ".1",  # 32768 blocks across decimal point
+        "9" * (32768 * 4) + "." + "9" * 16383,  # absolute max precision (36864 blocks)
+        "1e131071",  # max weight with one block 0001 and tons of zeros
+        "9999e131068",  # max weight with one block 9999 and tons of zeros
+        # fastpath algo edge cases
+        "12345678",  # word_digits <= 8
+        "123456789",  # word_digits > 8
+        "12345678.9",  # word_digits = 9, pad_right = 3
+        "1234567890123456789",  # word_digits = 19, pad_right = 0
+        "123456789012345678.9",  # word_digits = 19, pad_right = 3
+        # multiple limbs with carry and trailing zeros
+        "1" + "0" * 37 + "1",  # 3 limbs with zeros in between
+        "1234567890123456789" + "0" * 19,  # 3 limbs, lowest all zero
+        "1.2300000000000000000000000000",  # trailing zeros across block borders
+    ],
+)
+@pytest.mark.parametrize("klass", [Decimal, Money])
+def test_decimal_binary_dumper_edge_cases(dumper_cls, num, klass):
+    val = decimal_from_string(klass, f"{num}")
+    cval = dumper_cls(klass).dump(val)
+    pyval = PyDecimalBinaryDumper(klass).dump(val) or bytes()
+    assert bytes(cval) == bytes(pyval)
+
+
+@pytest.mark.parametrize(
+    "num",
+    [
+        # dscale > 16383 (MAX_DSCALE)
+        "0." + "0" * 16383 + "1",
+        "1." + "9" * 16384,
+        "0." + "0" * 16384,
+        "1e-16384",
+        "0e-16384",
+        # weight > 32767 (MAX_WEIGHT); >131072 digits before decimal point
+        "1e131072",
+        "-1e131072",
+        "1e200000",
+        "9" * (32768 * 4 + 1),  # 131073 nines -> weight = 32768 (overflow)
+        "1" + "0" * (32768 * 4),  # 10**131072 -> weight = 32768 (overflow)
+    ],
+)
+@pytest.mark.parametrize("klass", [Decimal, Money])
+def test_decimal_binary_dumper_out_of_range(dumper_cls, num, klass):
+    val = decimal_from_string(klass, num)
+    with pytest.raises(psycopg.DataError):
+        dumper_cls(klass).dump(val)
+    with pytest.raises(psycopg.DataError):
+        PyDecimalBinaryDumper(klass).dump(val)
