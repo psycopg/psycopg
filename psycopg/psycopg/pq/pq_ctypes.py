@@ -1265,6 +1265,22 @@ class PGconn:
         if rv != 1:
             raise e.OperationalError("failed to sync pipeline")
 
+    def send_pipeline_sync(self) -> None:
+        """Mark a synchronization point in a pipeline without flushing.
+
+        Unlike `pipeline_sync()`, the Sync message is not flushed to the
+        server: the caller must call `flush()` to send it.
+
+        :raises ~psycopg.OperationalError: if the connection is not in pipeline mode
+            or if sending the sync failed.
+        :raises ~psycopg.NotSupportedError: if the libpq version is older
+            than 17.
+        """
+        if impl.PQsendPipelineSync(self._pgconn_ptr) != 1:
+            raise e.OperationalError(
+                f"sending pipeline sync failed: {self.get_error_message()}"
+            )
+
     def send_flush_request(self) -> None:
         """Send a request for the server to flush its output buffer.
 
