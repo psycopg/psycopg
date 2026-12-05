@@ -10,6 +10,23 @@
 Future releases
 ---------------
 
+Psycopg 3.4.0 (unreleased)
+^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. rubric:: New top-level features
+
+- Add support for :ref:`OAuth authentication <oauth>`: the
+  `pq.set_auth_data_hook()` function allows a program to provide OAuth tokens
+  and to display the device authorization prompt (libpq 18 and newer).
+
+.. rubric:: Other changes
+
+- Add `connecting_class()`, `pq.AuthDataRequest`,
+  `pq.OAuthBearerRequest`, `pq.OAuthBearerRequestV2`, `pq.PromptOAuthDevice`,
+  `pq.AuthData`, `pq.get_auth_data_hook()`, `Capabilities.has_oauth_hook()`,
+  `Capabilities.has_oauth_hook_v2()`.
+
+
 Psycopg 3.3.10 (unreleased)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 

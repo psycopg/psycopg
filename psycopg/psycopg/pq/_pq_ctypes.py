@@ -752,6 +752,71 @@ else:
     PQsendFlushRequest = not_supported_before("PQsendFlushRequest", 140000)
 
 
+# 32.20. OAuth Support
+
+# The PGconn * is received as an int in the callbacks, to look it up.
+
+
+class PGpromptOAuthDevice_struct(Structure):
+    _fields_ = [
+        ("verification_uri", c_char_p),
+        ("user_code", c_char_p),
+        ("verification_uri_complete", c_char_p),
+        ("expires_in", c_int),
+    ]
+
+
+class PGoauthBearerRequest_struct(Structure):
+    pass
+
+
+# PQ_SOCKTYPE is uintptr_t on Windows, int elsewhere.
+PQ_SOCKTYPE = c_size_t if sys.platform == "win32" else c_int
+
+PQoauthAsync = CFUNCTYPE(
+    c_int, c_void_p, POINTER(PGoauthBearerRequest_struct), POINTER(PQ_SOCKTYPE)
+)
+PQoauthCleanup = CFUNCTYPE(None, c_void_p, POINTER(PGoauthBearerRequest_struct))
+
+PGoauthBearerRequest_struct._fields_ = [
+    ("openid_configuration", c_char_p),
+    ("scope", c_char_p),
+    ("async_", PQoauthAsync),
+    ("cleanup", PQoauthCleanup),
+    ("token", c_char_p),
+    ("user", c_void_p),
+]
+
+
+class PGoauthBearerRequestV2_struct(Structure):
+    _fields_ = [
+        ("v1", PGoauthBearerRequest_struct),
+        ("issuer", c_char_p),
+        ("error", c_char_p),
+    ]
+
+
+PQauthDataHook_type = CFUNCTYPE(c_int, c_int, c_void_p, c_void_p)
+
+if libpq_version >= 180000:
+    PQsetAuthDataHook = pq.PQsetAuthDataHook
+    PQsetAuthDataHook.argtypes = [PQauthDataHook_type]
+    PQsetAuthDataHook.restype = None
+
+    PQgetAuthDataHook = pq.PQgetAuthDataHook
+    PQgetAuthDataHook.argtypes = []
+    PQgetAuthDataHook.restype = c_void_p
+
+    PQdefaultAuthDataHook = pq.PQdefaultAuthDataHook
+    PQdefaultAuthDataHook.argtypes = [c_int, c_void_p, c_void_p]
+    PQdefaultAuthDataHook.restype = c_int
+
+else:
+    PQsetAuthDataHook = not_supported_before("PQsetAuthDataHook", 180000)
+    PQgetAuthDataHook = not_supported_before("PQgetAuthDataHook", 180000)
+    PQdefaultAuthDataHook = not_supported_before("PQdefaultAuthDataHook", 180000)
+
+
 # 33.18. SSL Support
 
 PQinitOpenSSL = pq.PQinitOpenSSL

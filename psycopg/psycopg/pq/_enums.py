@@ -300,3 +300,27 @@ class Trace(IntFlag):
 
     REGRESS_MODE = 2
     """Redact some fields, e.g. OIDs, from messages."""
+
+
+class AuthData(IntEnum):
+    """
+    The type of data requested to an :ref:`authentication data hook
+    <pq-auth-data>`.
+
+    It is usually found as the `AuthDataRequest.auth_data_type` attribute of
+    the request received by the hook.
+    """
+
+    __module__ = "psycopg.pq"
+
+    PROMPT_OAUTH_DEVICE = 0
+    """The user must visit a device authorization URL: a `PromptOAuthDevice`
+    request."""
+    OAUTH_BEARER_TOKEN = auto()
+    """The server requests an OAuth bearer token: an `OAuthBearerRequest`,
+    from the libpq 18."""
+    OAUTH_BEARER_TOKEN_V2 = auto()
+    """The server requests an OAuth bearer token: an `OAuthBearerRequestV2`,
+    from the libpq 19 and newer, which makes available the
+    `~OAuthBearerRequestV2.issuer` and receives the
+    `~OAuthBearerRequestV2.error`."""

@@ -62,6 +62,19 @@ library will fail if the requested implementation is not available::
     If set, force the use of a specific implementation of the libpq wrapper:
     ``python``, ``c``, or ``binary``.
 
+The classes exposed by the module, such as `PGconn` or `PGresult`, are the
+ones of the implementation loaded: they are different classes according to
+the implementation in use. To declare the type of these objects in your code,
+use the protocols that all the implementations follow, which have the same
+names in the `!psycopg.pq.abc` module:
+
+.. code:: python
+
+    from psycopg import pq
+
+    def show_host(pgconn: pq.abc.PGconn) -> None:
+        print(pgconn.host)
+
 
 Module content
 --------------
@@ -313,6 +326,134 @@ than the one loaded (see `version()`).
     :members:
 
 
+.. _pq-auth-data:
+
+Authentication data hooks
+-------------------------
+
+.. versionadded:: 3.4
+
+These objects allow a Python program to give the libpq what it needs to
+authenticate using OAuth: see :ref:`oauth` for an introduction and examples.
+They require the libpq 18 or newer: you can use
+`Capabilities.has_oauth_hook() <psycopg.Capabilities.has_oauth_hook>` to
+check for it.
+
+An *authentication data hook* is a callable with the signature:
+
+.. function:: hook(request: AuthDataRequest, pgconn: abc.PGconn) -> bool
+    :noindex:
+
+    :param request: What the libpq needs: an instance of one of the
+        classes below. Use `!isinstance()` to tell the requests apart, and
+        ignore the ones you don't know: the libpq may add new ones in the
+        future.
+    :param pgconn: The connection being authenticated.
+    :return: `!True` if the request was handled, `!False` to leave it to the
+        libpq.
+
+    Any exception raised makes the authentication fail: the connection
+    attempt raises `~psycopg.OperationalError`. The exception is discarded,
+    without logging or reporting it: the hook should log what it needs and,
+    with the libpq 19 and newer, it can set the
+    `~OAuthBearerRequestV2.error` of the request to report the reason in the
+    message of the exception raised on the failed connection.
+
+There is one hook for the whole process, set by
+`set_auth_data_hook()` and called for every connection. If no hook is set, or
+if the hook returns `!False`, the request is handled as if Psycopg had no
+hook: by the libpq default, or by the hook installed in the libpq, before
+Psycopg's one, by another library in the process.
+
+The hook is called in the thread making the connection, while the libpq is
+connecting, so:
+
+- it may read the attributes of `!pgconn` (`~PGconn.info`, `~PGconn.host`,
+  `~PGconn.user`...) but it must not perform operations on it, such as
+  closing it or polling it: the libpq is in the middle of using it and the
+  process would likely crash;
+- it must not block, if the connection is async: see
+  `OAuthBearerRequest.set_async()`;
+- it shouldn't keep a reference to `!pgconn`. It can keep the request, which
+  remains valid until the libpq is done with it.
+
+.. autofunction:: set_auth_data_hook(hook: Callable[[AuthDataRequest, abc.PGconn], bool] | None)
+
+    .. seealso:: The :pq:`PQsetAuthDataHook()` libpq function.
+
+.. autofunction:: get_auth_data_hook() -> Callable[[AuthDataRequest, abc.PGconn], bool] | None
+
+    .. seealso:: The :pq:`PQgetAuthDataHook()` libpq function.
+
+
+The requests passed to the hook are instances of the following classes:
+
+.. parsed-literal::
+
+    `AuthDataRequest`
+    \|__ `PromptOAuthDevice`           the user must authorize the device
+    \|__ `OAuthBearerRequest`          a token is needed
+        \|__ `OAuthBearerRequestV2`    a token is needed (libpq 19 and newer)
+
+The requests are passed to the hook as the libpq makes them. When it needs a
+token, the libpq 18 makes an `OAuthBearerRequest`. The libpq 19 makes an
+`OAuthBearerRequestV2` first and, if the hook returns `!False`, it calls the
+hook again with an `OAuthBearerRequest`, before falling back on its default.
+
+.. seealso:: :ref:`The OAuth requests <oauth-requests>`, for when the libpq
+    makes each of them.
+
+
+.. autoclass:: AuthDataRequest()
+
+    .. autoattribute:: auth_data_type
+
+
+.. autoclass:: PromptOAuthDevice()
+
+    .. seealso:: The `PGpromptOAuthDevice`__ libpq structure, passed with a
+        `!PQAUTHDATA_PROMPT_OAUTH_DEVICE` request.
+
+        .. __: https://www.postgresql.org/docs/current/libpq-oauth.html#LIBPQ-OAUTH-AUTHDATA-PROMPT-OAUTH-DEVICE
+
+    .. autoattribute:: verification_uri
+    .. autoattribute:: user_code
+    .. autoattribute:: verification_uri_complete
+    .. autoattribute:: expires_in
+
+
+.. autoclass:: OAuthBearerRequest()
+
+    .. seealso:: The `PGoauthBearerRequest`__ libpq structure, passed with a
+        `!PQAUTHDATA_OAUTH_BEARER_TOKEN` request.
+
+        .. __: https://www.postgresql.org/docs/current/libpq-oauth.html#LIBPQ-OAUTH-AUTHDATA-OAUTH-BEARER-TOKEN
+
+    The libpq 19 and newer make this request only if the hook didn't handle
+    an `OAuthBearerRequestV2`.
+
+    .. autoattribute:: openid_configuration
+    .. autoattribute:: scope
+    .. autoattribute:: token
+    .. automethod:: set_async(poll: Callable[[abc.PGconn], PollingStatus], cleanup: Callable[[abc.PGconn], None])
+    .. autoattribute:: altsock
+
+
+.. autoclass:: OAuthBearerRequestV2()
+
+    You can use `Capabilities.has_oauth_hook_v2()
+    <psycopg.Capabilities.has_oauth_hook_v2>` to check if the libpq makes
+    this type of request.
+
+    .. seealso:: The `PGoauthBearerRequestV2`__ libpq structure, passed with
+        a `!PQAUTHDATA_OAUTH_BEARER_TOKEN_V2` request.
+
+        .. __: https://www.postgresql.org/docs/current/libpq-oauth.html#LIBPQ-OAUTH-AUTHDATA-OAUTH-BEARER-TOKEN-V2
+
+    .. autoattribute:: issuer
+    .. autoattribute:: error
+
+
 Data structures
 ---------------
 
@@ -384,3 +525,13 @@ Enumerations
     :members:
 
     .. seealso:: :pq:`PQsetTraceFlags` for a description of these values.
+
+
+.. autoclass:: AuthData
+    :members:
+
+    .. versionadded:: 3.4
+
+    .. seealso:: The `PGauthData`__ libpq enum.
+
+        .. __: https://www.postgresql.org/docs/current/libpq-oauth.html#LIBPQ-OAUTH-AUTHDATA-HOOKS-TYPES

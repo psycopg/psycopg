@@ -12,8 +12,11 @@ implementation.
 
 from __future__ import annotations
 
+import os
 import sys
 import logging
+import itertools
+import threading
 from os import getpid
 from ctypes import POINTER, Array, addressof, byref, c_char_p, c_int, c_size_t, c_ulong
 from ctypes import c_void_p, cast, create_string_buffer, py_object, string_at
@@ -22,11 +25,12 @@ from typing import cast as t_cast
 from weakref import ref
 from collections.abc import Callable, Sequence
 
+from . import _auth
 from . import _pq_ctypes as impl
 from .. import errors as e
 from .misc import ConninfoOption, PGnotify, PGresAttDesc, _clean_error_message
 from .misc import connection_summary
-from ._enums import ConnStatus, ExecStatus, Format, Trace
+from ._enums import AuthData, ConnStatus, ExecStatus, Format, PollingStatus, Trace
 from .._encodings import pg2pyenc
 
 if TYPE_CHECKING:
@@ -71,6 +75,22 @@ def notice_receiver(arg: c_void_p, result_ptr: impl.PGresult_struct) -> None:
         res._pgresult_ptr = None  # avoid destroying the pgresult_ptr
 
 
+# The PGconn objects by address of their libpq structure: the libpq callbacks
+# only receive the pointer. Filled when the object is created, emptied before
+# PQfinish(): after that the address may be reused.
+_pgconns: dict[int, ref[PGconn]] = {}
+
+# The PGconn objects being finished, while PQfinish() runs: the cleanup of an
+# OAuth request may need them, and the object may be in its __del__, when the
+# weak reference is already cleared. Only used if there are requests alive.
+_closing: dict[int, PGconn] = {}
+
+# The blocking connect() running in the thread, if any, as [cls, PGconn]:
+# the object is created by the auth data hook if called, before PQconnectdb()
+# returns the pointer.
+_blocking = threading.local()
+
+
 class PGconn:
     """
     Python representation of a libpq connection.
@@ -95,6 +115,7 @@ class PGconn:
         impl.PQsetNoticeReceiver(pgconn_ptr, notice_receiver, byref(self._self_ptr))
 
         self._procpid = getpid()
+        _pgconns[addressof(pgconn_ptr.contents)] = ref(self)
 
     def __del__(self, __getpid: Callable[[], int] = getpid) -> None:
         # Close the connection only if it was created in this process,
@@ -119,8 +140,19 @@ class PGconn:
         """
         if not isinstance(conninfo, bytes):
             raise TypeError(f"bytes expected, got {type(conninfo)} instead")
-        if not (pgconn_ptr := impl.PQconnectdb(conninfo)):
+
+        prev_pending = getattr(_blocking, "pending", None)
+        _blocking.pending = pending = [cls, None]
+        try:
+            pgconn_ptr = impl.PQconnectdb(conninfo)
+        finally:
+            _blocking.pending = prev_pending
+
+        if not pgconn_ptr:
             raise MemoryError("couldn't allocate PGconn")
+        if (rv := pending[1]) is not None and rv._pgconn_ptr is not None:
+            if addressof(rv._pgconn_ptr.contents) == addressof(pgconn_ptr.contents):
+                return rv
         return cls(pgconn_ptr)
 
     @classmethod
@@ -150,7 +182,13 @@ class PGconn:
         """
         return self._call_int(impl.PQconnectPoll)
 
-    def finish(self, __PQfinish: Any = impl.PQfinish) -> None:
+    def finish(
+        self,
+        __PQfinish: Any = impl.PQfinish,
+        __addressof: Any = addressof,
+        __pgconns: Any = _pgconns,
+        __closing: Any = _closing,
+    ) -> None:
         """Close the connection to the server and free the libpq object.
 
         The method can be called more than once. It is invoked automatically
@@ -159,8 +197,21 @@ class PGconn:
         See :pq:`PQfinish()` for details.
         """
         self._pgconn_ptr, p = None, self._pgconn_ptr
-        if p:
+        if not p:
+            return
+
+        addr = __addressof(p.contents)
+        __pgconns.pop(addr, None)
+        if not _requests:
             __PQfinish(p)
+            return
+
+        # PQfinish() may call the cleanup of an OAuth request.
+        __closing[addr] = self
+        try:
+            __PQfinish(p)
+        finally:
+            __closing.pop(addr, None)
 
     @property
     def pgconn_ptr(self) -> int | None:
@@ -1983,3 +2034,235 @@ import ssl  # noqa
 impl.PQinitOpenSSL(1, 0)
 
 __build_version__ = version()
+
+
+# Authentication data hooks
+
+
+class _Request:
+    """The state of a request kept by the libpq until it calls the cleanup."""
+
+    __slots__ = ("request", "token", "error")
+
+    def __init__(self, request: _auth.OAuthBearerRequest):
+        self.request = request
+        # The strings passed to the libpq, which must stay valid until the
+        # cleanup.
+        self.token: bytes | None = None
+        self.error: bytes | None = None
+
+
+# The requests the libpq holds, by the key stored in the `user` field.
+_requests: dict[int, _Request] = {}
+_request_keys = itertools.count(1)
+
+# The hook found installed in the libpq when we installed ours.
+_prev_hook: Any = None
+
+
+def _install_auth_data_hook() -> None:
+    """Install the trampoline in the libpq, if not installed yet.
+
+    Called by `psycopg.pq.set_auth_data_hook()`, with the hooks lock held.
+    """
+    global _prev_hook
+
+    current = impl.PQgetAuthDataHook()
+    if current == cast(_auth_data_hook, c_void_p).value:
+        return
+
+    _prev_hook = impl.PQauthDataHook_type(current) if current else None
+    impl.PQsetAuthDataHook(_auth_data_hook)
+
+
+def _lookup_pgconn(addr: int | None) -> PGconn | None:
+    if not addr:
+        return None
+    if (wr := _pgconns.get(addr)) is not None and (pgconn := wr()) is not None:
+        return pgconn
+    if (pgconn := _closing.get(addr)) is not None:
+        return pgconn
+
+    # A connection made by a blocking connect(): create the object it will
+    # return.
+    if (pending := getattr(_blocking, "pending", None)) and pending[1] is None:
+        pending[1] = pgconn = pending[0](cast(addr, impl.PGconn_ptr))
+        return pgconn
+
+    return None
+
+
+def _call_prev_hook(type_: int, addr: int | None, data: int | None) -> int:
+    if _prev_hook is not None:
+        return _prev_hook(type_, addr, data)
+    else:
+        return impl.PQdefaultAuthDataHook(type_, addr, data)
+
+
+@impl.PQauthDataHook_type  # type: ignore
+def _auth_data_hook(type_: int, addr: int | None, data: int | None) -> int:
+    hook = _auth._hook
+    if hook is None or (pgconn := _lookup_pgconn(addr)) is None:
+        return _call_prev_hook(type_, addr, data)
+
+    request: _auth.AuthDataRequest
+    try:
+        if type_ == AuthData.PROMPT_OAUTH_DEVICE:
+            request = _make_prompt_oauth_device(data)
+        elif type_ == AuthData.OAUTH_BEARER_TOKEN:
+            request = _make_oauth_bearer_request(data, v2=False)
+        elif type_ == AuthData.OAUTH_BEARER_TOKEN_V2:
+            request = _make_oauth_bearer_request(data, v2=True)
+        else:
+            return _call_prev_hook(type_, addr, data)
+    except BaseException:
+        return -1
+
+    try:
+        handled = hook(request, pgconn)
+    except BaseException:
+        # Swallow any exception: an escaped one would let the libpq go on
+        # with its own flow.
+        try:
+            _write_error(request, data)
+        except BaseException:
+            pass
+        return -1
+
+    if not handled:
+        return _call_prev_hook(type_, addr, data)
+
+    try:
+        if isinstance(request, _auth.OAuthBearerRequest):
+            _commit_oauth_bearer_request(request, data)
+    except BaseException:
+        return -1
+
+    return 1
+
+
+def _make_prompt_oauth_device(data: int | None) -> _auth.PromptOAuthDevice:
+    prompt = cast(data, POINTER(impl.PGpromptOAuthDevice_struct)).contents
+    uri_complete = prompt.verification_uri_complete
+    return _auth.PromptOAuthDevice(
+        verification_uri=prompt.verification_uri.decode(),
+        user_code=prompt.user_code.decode(),
+        verification_uri_complete=uri_complete.decode() if uri_complete else None,
+        expires_in=prompt.expires_in,
+    )
+
+
+def _make_oauth_bearer_request(data: int | None, v2: bool) -> _auth.OAuthBearerRequest:
+    breq = cast(data, POINTER(impl.PGoauthBearerRequest_struct)).contents
+    config = breq.openid_configuration.decode() if breq.openid_configuration else None
+    scope = breq.scope.decode() if breq.scope else None
+    if not v2:
+        return _auth.OAuthBearerRequest(config, scope)
+
+    breq2 = cast(data, POINTER(impl.PGoauthBearerRequestV2_struct)).contents
+    issuer = breq2.issuer.decode() if breq2.issuer else ""
+    return _auth.OAuthBearerRequestV2(config, scope, issuer)
+
+
+def _commit_oauth_bearer_request(
+    request: _auth.OAuthBearerRequest, data: int | None
+) -> None:
+    """Copy into the libpq structure what the hook set on the request."""
+    state = _Request(request)
+    if request.token is not None:
+        state.token = request.token.encode()
+
+    breq = cast(data, POINTER(impl.PGoauthBearerRequest_struct)).contents
+    _keep_until_cleanup(state, breq)
+    if state.token is not None:
+        breq.token = state.token
+    if request._poll is not None:
+        breq.async_ = _oauth_async
+
+
+def _write_error(request: _auth.AuthDataRequest, data: int | None) -> None:
+    """Pass the error set on a V2 request to the libpq, if any."""
+    if not isinstance(request, _auth.OAuthBearerRequestV2) or request.error is None:
+        return
+
+    state = _Request(request)
+    state.error = request.error.encode(errors="replace")
+    breq2 = cast(data, POINTER(impl.PGoauthBearerRequestV2_struct)).contents
+    _keep_until_cleanup(state, breq2.v1)
+    breq2.error = state.error
+
+
+def _keep_until_cleanup(
+    state: _Request, breq: impl.PGoauthBearerRequest_struct
+) -> None:
+    key = next(_request_keys)
+    _requests[key] = state
+    breq.user = key
+    breq.cleanup = _oauth_cleanup
+
+
+@impl.PQoauthAsync  # type: ignore
+def _oauth_async(addr: int | None, breq_ptr: Any, altsock_ptr: Any) -> int:
+    breq = breq_ptr.contents
+    if (state := _requests.get(breq.user or 0)) is None:
+        return PollingStatus.FAILED
+    request = state.request
+
+    try:
+        if (pgconn := _lookup_pgconn(addr)) is None or request._poll is None:
+            return PollingStatus.FAILED
+
+        status = request._poll(pgconn)
+        if status == PollingStatus.OK:
+            if request.token is not None:
+                state.token = request.token.encode()
+                breq.token = state.token
+            return PollingStatus.OK
+
+        elif status == PollingStatus.READING or status == PollingStatus.WRITING:
+            if request.altsock is None:
+                return PollingStatus.FAILED
+            altsock_ptr[0] = request.altsock
+            return int(status)
+
+    except BaseException:
+        pass
+
+    # Failed, or returned an unexpected value.
+    if isinstance(request, _auth.OAuthBearerRequestV2) and request.error is not None:
+        try:
+            state.error = request.error.encode(errors="replace")
+            breq2 = cast(breq_ptr, POINTER(impl.PGoauthBearerRequestV2_struct))
+            breq2.contents.error = state.error
+        except BaseException:
+            pass
+    return PollingStatus.FAILED
+
+
+@impl.PQoauthCleanup  # type: ignore
+def _oauth_cleanup(addr: int | None, breq_ptr: Any) -> None:
+    breq = breq_ptr.contents
+    if (state := _requests.pop(breq.user or 0, None)) is None:
+        return
+
+    breq.user = None
+    try:
+        if (cleanup := state.request._cleanup) is not None:
+            if (pgconn := _lookup_pgconn(addr)) is not None:
+                cleanup(pgconn)
+    except BaseException:
+        pass
+
+
+def _live_auth_requests() -> int:
+    """Return the number of requests held by the libpq (for testing)."""
+    return len(_requests)
+
+
+def _clear_after_fork() -> None:
+    _pgconns.clear()
+    _closing.clear()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_clear_after_fork)

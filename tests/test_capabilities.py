@@ -20,6 +20,8 @@ caps = [
     ("has_cancel_safe", "Connection.cancel_safe()", 17),
     ("has_stream_chunked", "Cursor.stream() with 'size' parameter greater than 1", 17),
     ("has_send_close_prepared", "PGconn.send_close_prepared()", 17),
+    ("has_oauth_hook", "pq.set_auth_data_hook()", 18),
+    ("has_oauth_hook_v2", "pq.OAuthBearerRequestV2", 19),
 ]
 
 

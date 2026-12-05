@@ -18,7 +18,7 @@ from contextlib import contextmanager
 from collections.abc import Generator, Iterator
 
 from . import errors as e
-from . import generators, pq, waiting
+from . import _connecting, generators, pq, waiting
 from .abc import RV, AdaptContext, ConnDict, ConnParam, Params, PQGen, Query
 from .abc import QueryNoTemplate
 from ._tpc import Xid
@@ -157,12 +157,17 @@ class Connection(BaseConnection[Row]):
     def _connect_attempt(cls, conninfo: str, *, timeout: float) -> Self:
         """Connect to a single host and return a new instance."""
         pgconn = generators.connect_start(conninfo)
-        waiting.wait_connect(
-            pgconn,
-            interval=_WAIT_INTERVAL,
-            timeout=timeout,
-            encoding=conninfo_encoding(conninfo),
-        )
+        # Before the libpq can call the authentication data hook.
+        token = _connecting._register(pgconn, cls)
+        try:
+            waiting.wait_connect(
+                pgconn,
+                interval=_WAIT_INTERVAL,
+                timeout=timeout,
+                encoding=conninfo_encoding(conninfo),
+            )
+        finally:
+            _connecting._unregister(token)
         return cls(pgconn)
 
     def __enter__(self) -> Self:

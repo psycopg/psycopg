@@ -22,6 +22,7 @@ from .version import __version__ as __version__  # noqa: F401
 from ._pipeline import Pipeline
 from .connection import Connection
 from .raw_cursor import AsyncRawCursor, AsyncRawServerCursor, RawCursor, RawServerCursor
+from ._connecting import connecting_class
 from .transaction import AsyncTransaction, Rollback, Transaction
 from .cursor_async import AsyncCursor
 from ._capabilities import Capabilities, capabilities
@@ -74,6 +75,7 @@ __all__ = [
     "Column",
     "Connection",
     "ConnectionInfo",
+    "connecting_class",
     "Copy",
     "Cursor",
     "IsolationLevel",
