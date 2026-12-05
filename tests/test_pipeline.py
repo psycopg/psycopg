@@ -444,6 +444,49 @@ def test_prepare_error(conn):
         conn.execute(stmt, ["bar"])
 
 
+@pytest.mark.parametrize("query", [";", "select 1 / 0"])
+def test_deallocate_not_cached(conn, query):
+    """
+    Deallocate, within the pipeline, a statement prepared but not cached.
+    """
+    conn.set_autocommit(True)
+    conn.prepare_threshold = 0
+    with conn.pipeline() as p:
+        conn.execute(query)
+        try:
+            p.sync()
+        except e.DivisionByZero:
+            pass
+        assert not conn._prepared._names
+
+        conn.execute("select 1")
+        cur = conn.execute(
+            "select count(*) from pg_prepared_statements where name != ''",
+            prepare=False,
+        )
+        assert cur.fetchone() == (1,)
+
+    assert len(conn._prepared._names) == 1
+
+
+def test_prepare_aborted(conn):
+    """
+    Don't deallocate statements not prepared because the pipeline was aborted.
+    """
+    conn.set_autocommit(True)
+    conn.prepare_threshold = 0
+    with pytest.raises(e.DivisionByZero):
+        with conn.pipeline():
+            conn.execute("select 1 / 0")
+            conn.execute("select 1")
+    assert not conn._prepared._names
+
+    query = "select count(*) from pg_prepared_statements where name != ''"
+    conn.execute(query, prepare=False)
+    cur = conn.execute(query, prepare=False)
+    assert cur.fetchone() == (0,)
+
+
 def test_transaction(conn):
     notices = []
     conn.add_notice_handler(lambda diag: notices.append(diag.message_primary))

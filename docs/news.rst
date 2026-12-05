@@ -29,6 +29,8 @@ Psycopg 3.3.10 (unreleased)
 - Don't try to resolve a ``host`` starting with ``@`` as a hostname: libpq
   connects to it as a Unix-domain socket in the abstract namespace
   (:ticket:`#1524`).
+- Fix prepared statements leaked on the server if the query is empty or fails
+  on execution, for instance using `!prepare_threshold=0` (:ticket:`#1530`).
 - Don't raise `!DataError` dumping a list containing the same list object
   more than once (:ticket:`#1535`).
 

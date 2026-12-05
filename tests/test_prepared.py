@@ -117,6 +117,44 @@ def test_no_prepare_error(conn):
     assert len(stmts) == 0
 
 
+@pytest.mark.parametrize("threshold", [0, 5])
+def test_deallocate_empty_query(conn, threshold):
+    conn.prepare_threshold = threshold
+    for i in range(10):
+        conn.execute(";")
+    conn.execute(";", prepare=True)
+
+    assert not conn._prepared._names
+    stmts = get_prepared_statements(conn)
+    assert len(stmts) == 0
+
+
+def test_deallocate_failed_execution(conn):
+    conn.set_autocommit(True)
+    conn.prepare_threshold = 0
+    for i in range(10):
+        with pytest.raises(conn.DataError):
+            conn.execute("select 1 / 0")
+
+    assert not conn._prepared._names
+
+    # The statements are deallocated after the first successful query.
+    conn.execute("select 1", prepare=False)
+    stmts = get_prepared_statements(conn)
+    assert len(stmts) == 0
+
+
+def test_deallocate_failed_execution_rollback(conn):
+    conn.prepare_threshold = 0
+    with pytest.raises(conn.DataError):
+        conn.execute("select 1 / 0")
+    conn.rollback()
+
+    assert not conn._prepared._names
+    stmts = get_prepared_statements(conn)
+    assert len(stmts) == 0
+
+
 @pytest.mark.parametrize(
     "query",
     [
