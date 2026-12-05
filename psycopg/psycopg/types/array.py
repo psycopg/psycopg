@@ -50,69 +50,6 @@ class BaseListDumper(RecursiveDumper):
             sdclass = context.adapters.get_dumper_by_oid(self.element_oid, self.format)
             self.sub_dumper = sdclass(NoneType, context)
 
-    def _find_list_element(self, L: list[Any], format: PyFormat) -> Any:
-        """
-        Find the first non-null element of a possibly nested list
-        """
-        # Flattening the list in Python is slow: only do it if it is nested.
-        types = set(map(type, L))
-        if any(issubclass(t, list) for t in types):
-            items = list(self._flatiter(L, set()))
-            types = set(map(type, items))
-        elif NoneType in types:
-            items = [item for item in L if item is not None]
-            types.discard(NoneType)
-        else:
-            items = L
-
-        if not types:
-            return None
-
-        if len(types) == 1:
-            t, v = types.pop(), items[-1]
-        else:
-            # More than one type in the list. It might be still good, as long
-            # as they dump with the same oid (e.g. IPv4Network, IPv6Network).
-            values = {type(item): item for item in items}
-            dumpers = [self._tx.get_dumper(item, format) for item in values.values()]
-            if len({d.oid for d in dumpers}) == 1:
-                t, v = values.popitem()
-            else:
-                raise e.DataError(
-                    "cannot dump lists of mixed types;"
-                    f" got: {', '.join(sorted(t.__name__ for t in types))}"
-                )
-
-        # Checking for precise type. If the type is a subclass (e.g. Int4)
-        # we assume the user knows what type they are passing.
-        if t is not int:
-            return v
-
-        # If we got an int, let's see what is the biggest one in order to
-        # choose the smallest OID and allow Postgres to do the right cast.
-        imax: int = max(items)
-        imin: int = min(items)
-        if imin >= 0:
-            return imax
-        else:
-            return max(imax, -imin - 1)
-
-    def _flatiter(self, L: list[Any], seen: set[int]) -> Any:
-        if id(L) in seen:
-            raise e.DataError("cannot dump a recursive list")
-
-        seen.add(id(L))
-
-        for item in L:
-            if isinstance(item, list):
-                yield from self._flatiter(item, seen)
-            elif item is not None:
-                yield item
-
-        # The same list can appear more than once, as long as not in itself.
-        seen.discard(id(L))
-        return None
-
     def _get_base_type_info(self, base_oid: int) -> TypeInfo:
         """
         Return info about the base type.
@@ -126,6 +63,71 @@ class BaseListDumper(RecursiveDumper):
         return self._tx.adapters.types["text"]
 
 
+def _find_element_py(L: list[Any], tx: Transformer, format: PyFormat) -> Any:
+    """
+    Find the first non-null element of a possibly nested list
+    """
+    # Flattening the list in Python is slow: only do it if it is nested.
+    types = set(map(type, L))
+    if any(issubclass(t, list) for t in types):
+        items = list(_flatiter(L, set()))
+        types = set(map(type, items))
+    elif NoneType in types:
+        items = [item for item in L if item is not None]
+        types.discard(NoneType)
+    else:
+        items = L
+
+    if not types:
+        return None
+
+    if len(types) == 1:
+        t, v = types.pop(), items[-1]
+    else:
+        # More than one type in the list. It might be still good, as long
+        # as they dump with the same oid (e.g. IPv4Network, IPv6Network).
+        values = {type(item): item for item in items}
+        dumpers = [tx.get_dumper(item, format) for item in values.values()]
+        if len({d.oid for d in dumpers}) == 1:
+            t, v = values.popitem()
+        else:
+            raise e.DataError(
+                "cannot dump lists of mixed types;"
+                f" got: {', '.join(sorted(t.__name__ for t in types))}"
+            )
+
+    # Checking for precise type. If the type is a subclass (e.g. Int4)
+    # we assume the user knows what type they are passing.
+    if t is not int:
+        return v
+
+    # If we got an int, let's see what is the biggest one in order to
+    # choose the smallest OID and allow Postgres to do the right cast.
+    imax: int = max(items)
+    imin: int = min(items)
+    if imin >= 0:
+        return imax
+    else:
+        return max(imax, -imin - 1)
+
+
+def _flatiter(L: list[Any], seen: set[int]) -> Any:
+    if id(L) in seen:
+        raise e.DataError("cannot dump a recursive list")
+
+    seen.add(id(L))
+
+    for item in L:
+        if isinstance(item, list):
+            yield from _flatiter(item, seen)
+        elif item is not None:
+            yield item
+
+    # The same list can appear more than once, as long as not in itself.
+    seen.discard(id(L))
+    return None
+
+
 class ListDumper(BaseListDumper):
     delimiter = b","
 
@@ -133,7 +135,7 @@ class ListDumper(BaseListDumper):
         if self.oid:
             return self.cls
 
-        if (item := self._find_list_element(obj, format)) is None:
+        if (item := _find_element(obj, self._tx, format)) is None:
             return self.cls
 
         sd = self._tx.get_dumper(item, format)
@@ -144,7 +146,7 @@ class ListDumper(BaseListDumper):
         if self.oid:
             return self
 
-        if (item := self._find_list_element(obj, format)) is None:
+        if (item := _find_element(obj, self._tx, format)) is None:
             # Empty lists can only be dumped as text if the type is unknown.
             return self
 
@@ -259,7 +261,7 @@ class ListBinaryDumper(BaseListDumper):
         if self.oid:
             return self.cls
 
-        if (item := self._find_list_element(obj, format)) is None:
+        if (item := _find_element(obj, self._tx, format)) is None:
             return (self.cls,)
 
         sd = self._tx.get_dumper(item, format)
@@ -270,7 +272,7 @@ class ListBinaryDumper(BaseListDumper):
         if self.oid:
             return self
 
-        if (item := self._find_list_element(obj, format)) is None:
+        if (item := _find_element(obj, self._tx, format)) is None:
             return ListDumper(self.cls, self._tx)
 
         sd = self._tx.get_dumper(item, format.from_pq(self.format))
@@ -548,13 +550,16 @@ def _load_binary(data: Buffer, tx: Transformer) -> list[Any]:
     return out
 
 
+_find_element: Callable[[list[Any], Transformer, PyFormat], Any]
 _dump_text: Callable[[list[Any], "Dumper | None", bytes, Transformer], Buffer]
 _dump_binary: Callable[[list[Any], "type[list[Any]]", "Dumper | None"], Buffer]
 
 # Override functions with fast versions if available
 if _psycopg:
+    _find_element = _find_element_py
     _dump_text = _psycopg.array_dump_text
     _dump_binary = _psycopg.array_dump_binary
 else:
+    _find_element = _find_element_py
     _dump_text = _dump_text_py
     _dump_binary = _dump_binary_py
