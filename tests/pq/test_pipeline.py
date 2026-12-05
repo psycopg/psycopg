@@ -85,6 +85,46 @@ def test_flush_request(pgconn):
     pgconn.exit_pipeline_mode()
 
 
+@pytest.mark.libpq("< 17")
+def test_send_pipeline_sync_not_supported(pgconn):
+    with pytest.raises(psycopg.NotSupportedError):
+        pgconn.send_pipeline_sync()
+
+
+@pytest.mark.libpq(">= 17")
+def test_send_pipeline_sync(pgconn):
+    pgconn.enter_pipeline_mode()
+    pgconn.send_query_params(b"select $1", [b"1"], param_types=[25])
+    pgconn.send_pipeline_sync()
+    pgconn.send_query_params(b"select $1", [b"2"], param_types=[25])
+    pgconn.send_pipeline_sync()
+
+    # The syncs are not flushed: send them all in a single write.
+    assert pgconn.flush() == 0
+
+    for value in (b"1", b"2"):
+        r = pgconn.get_result()
+        assert r is not None
+        assert r.status == pq.ExecStatus.TUPLES_OK
+        assert r.get_value(0, 0) == value
+        assert pgconn.get_result() is None
+
+        r = pgconn.get_result()
+        assert r is not None
+        assert r.status == pq.ExecStatus.PIPELINE_SYNC
+
+    assert pgconn.pipeline_status == pq.PipelineStatus.ON
+    pgconn.exit_pipeline_mode()
+    assert pgconn.pipeline_status == pq.PipelineStatus.OFF
+
+
+@pytest.mark.libpq(">= 17")
+def test_send_pipeline_sync_not_in_pipeline(pgconn):
+    assert pgconn.pipeline_status == pq.PipelineStatus.OFF
+    with pytest.raises(psycopg.OperationalError, match="not in pipeline mode"):
+        pgconn.send_pipeline_sync()
+
+
 @pytest.fixture
 def table(pgconn):
     tablename = "pipeline"

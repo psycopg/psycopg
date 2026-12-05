@@ -199,6 +199,10 @@ than the one loaded (see `version()`).
     .. automethod:: enter_pipeline_mode
     .. automethod:: exit_pipeline_mode
     .. automethod:: pipeline_sync
+    .. automethod:: send_pipeline_sync
+
+        .. versionadded:: 3.4
+
     .. automethod:: send_flush_request
 
     .. rubric:: Canceling commands
