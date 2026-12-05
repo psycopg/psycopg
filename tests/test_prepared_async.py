@@ -114,6 +114,44 @@ async def test_no_prepare_error(aconn):
     assert len(stmts) == 0
 
 
+@pytest.mark.parametrize("threshold", [0, 5])
+async def test_deallocate_empty_query(aconn, threshold):
+    aconn.prepare_threshold = threshold
+    for i in range(10):
+        await aconn.execute(";")
+    await aconn.execute(";", prepare=True)
+
+    assert not aconn._prepared._names
+    stmts = await get_prepared_statements(aconn)
+    assert len(stmts) == 0
+
+
+async def test_deallocate_failed_execution(aconn):
+    await aconn.set_autocommit(True)
+    aconn.prepare_threshold = 0
+    for i in range(10):
+        with pytest.raises(aconn.DataError):
+            await aconn.execute("select 1 / 0")
+
+    assert not aconn._prepared._names
+
+    # The statements are deallocated after the first successful query.
+    await aconn.execute("select 1", prepare=False)
+    stmts = await get_prepared_statements(aconn)
+    assert len(stmts) == 0
+
+
+async def test_deallocate_failed_execution_rollback(aconn):
+    aconn.prepare_threshold = 0
+    with pytest.raises(aconn.DataError):
+        await aconn.execute("select 1 / 0")
+    await aconn.rollback()
+
+    assert not aconn._prepared._names
+    stmts = await get_prepared_statements(aconn)
+    assert len(stmts) == 0
+
+
 @pytest.mark.parametrize(
     "query",
     [

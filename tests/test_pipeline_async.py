@@ -443,6 +443,49 @@ async def test_prepare_error(aconn):
         await aconn.execute(stmt, ["bar"])
 
 
+@pytest.mark.parametrize("query", [";", "select 1 / 0"])
+async def test_deallocate_not_cached(aconn, query):
+    """
+    Deallocate, within the pipeline, a statement prepared but not cached.
+    """
+    await aconn.set_autocommit(True)
+    aconn.prepare_threshold = 0
+    async with aconn.pipeline() as p:
+        await aconn.execute(query)
+        try:
+            await p.sync()
+        except e.DivisionByZero:
+            pass
+        assert not aconn._prepared._names
+
+        await aconn.execute("select 1")
+        cur = await aconn.execute(
+            "select count(*) from pg_prepared_statements where name != ''",
+            prepare=False,
+        )
+        assert await cur.fetchone() == (1,)
+
+    assert len(aconn._prepared._names) == 1
+
+
+async def test_prepare_aborted(aconn):
+    """
+    Don't deallocate statements not prepared because the pipeline was aborted.
+    """
+    await aconn.set_autocommit(True)
+    aconn.prepare_threshold = 0
+    with pytest.raises(e.DivisionByZero):
+        async with aconn.pipeline():
+            await aconn.execute("select 1 / 0")
+            await aconn.execute("select 1")
+    assert not aconn._prepared._names
+
+    query = "select count(*) from pg_prepared_statements where name != ''"
+    await aconn.execute(query, prepare=False)
+    cur = await aconn.execute(query, prepare=False)
+    assert await cur.fetchone() == (0,)
+
+
 async def test_transaction(aconn):
     notices = []
     aconn.add_notice_handler(lambda diag: notices.append(diag.message_primary))
