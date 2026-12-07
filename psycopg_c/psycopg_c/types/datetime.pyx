@@ -633,10 +633,13 @@ cdef class TimestampLoader(CLoader):
         cdef const char *ptr
 
         # Find Wed Jun 02 or Wed 02 Jun
-        cdef char *seps[3]
+        cdef const char *seps[3]
         seps[0] = strchr(data, b' ')
-        seps[1] = strchr(seps[0] + 1, b' ') if seps[0] != NULL else NULL
-        seps[2] = strchr(seps[1] + 1, b' ') if seps[1] != NULL else NULL
+        seps[1] = seps[2] = NULL
+        if seps[0] != NULL:
+            seps[1] = strchr(seps[0] + 1, b' ')
+        if seps[1] != NULL:
+            seps[2] = strchr(seps[1] + 1, b' ')
         if seps[2] == NULL:
             raise _get_timestamp_load_error(self._pgconn, data) from None
 
