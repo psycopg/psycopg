@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import re
 import struct
-from typing import TYPE_CHECKING, Callable, ClassVar, cast, overload
+from typing import TYPE_CHECKING, Callable, ClassVar, Iterable, cast, overload
 
 from .. import _oids
 from .. import errors as e
+from .. import postgres
 from ..pq import Format
 from ..abc import AdaptContext, Buffer
 from ..adapt import Dumper, Loader
@@ -21,6 +22,17 @@ from .._cmodule import _psycopg
 
 _pack_tid = cast(Callable[[int, int], bytes], struct.Struct("!IH").pack)
 _unpack_tid = cast(Callable[[Buffer], "tuple[int, int]"], struct.Struct("!IH").unpack)
+
+# Vectors use the binary format of the arrays, with one dimension and no null:
+# ndim, hasnull, elemtype, dim, lbound.
+_unpack_vector_head = cast(
+    Callable[[Buffer], "tuple[int, int, int, int, int]"],
+    struct.Struct("!iiIii").unpack_from,
+)
+_VECTOR_HEAD_SIZE = 20
+_pack_vector_head = cast(
+    Callable[[int, int, int, int, int], bytes], struct.Struct("!iiIii").pack
+)
 
 
 class Lsn(str):
@@ -387,6 +399,82 @@ class Tid(str):
         return s._value if isinstance(s, Tid) else cls._parse_tid(s)
 
 
+class _IntVector(tuple[int, ...]):
+    """Base class for the catalog types represented by a sequence of integers.
+
+    Subclasses must define `_min`, `_max`.
+    """
+
+    __slots__ = ()
+
+    _min: ClassVar[int]
+    _max: ClassVar[int]
+
+    def __new__(cls, values: Iterable[int] = ()) -> Self:
+        rv = super().__new__(cls, values)
+        for item in rv:
+            if not isinstance(item, int):
+                raise TypeError(
+                    f"{cls.__name__} items must be int, not {type(item).__name__}"
+                )
+            if not cls._min <= item <= cls._max:
+                raise OverflowError(
+                    f"{cls.__name__} items must be between {cls._min} and {cls._max}"
+                )
+        return rv
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({super().__repr__()})"
+
+
+class Int2Vector(_IntVector):
+    """PostgreSQL :sql:`int2vector`: a sequence of 16 bits signed integers."""
+
+    __slots__ = ()
+    _min = -(2**15)
+    _max = 2**15 - 1
+
+    # PostgreSQL only defines equality for int2vector. Raise instead of
+    # returning NotImplemented, which would fall back on the tuple ordering.
+    def _unorderable(self, other: object) -> bool:
+        raise TypeError(f"{type(self).__name__} objects cannot be ordered")
+
+    __lt__ = __le__ = __gt__ = __ge__ = _unorderable
+
+
+class OidVector(_IntVector):
+    """PostgreSQL :sql:`oidvector`: a sequence of 32 bits unsigned integers."""
+
+    __slots__ = ()
+    _min = 0
+    _max = 2**32 - 1
+
+    # Same ordering of PostgreSQL: shorter vectors first.
+    def __lt__(self, other: object) -> bool:
+        if isinstance(other, tuple):
+            return self._sort_key(self) < self._sort_key(other)
+        return NotImplemented
+
+    def __le__(self, other: object) -> bool:
+        if isinstance(other, tuple):
+            return self._sort_key(self) <= self._sort_key(other)
+        return NotImplemented
+
+    def __gt__(self, other: object) -> bool:
+        if isinstance(other, tuple):
+            return self._sort_key(self) > self._sort_key(other)
+        return NotImplemented
+
+    def __ge__(self, other: object) -> bool:
+        if isinstance(other, tuple):
+            return self._sort_key(self) >= self._sort_key(other)
+        return NotImplemented
+
+    @staticmethod
+    def _sort_key(t: tuple[object, ...]) -> tuple[object, ...]:
+        return (len(t), *t)
+
+
 class LsnLoader(Loader):
     def load(self, data: Buffer) -> Lsn:
         try:
@@ -557,6 +645,125 @@ class TidBinaryDumper(Dumper):
         return _pack_tid(obj.block, obj.offset)
 
 
+class _IntVectorBinaryLoader(Loader):
+    """Base class to load vectors in binary format.
+
+    Subclasses must define `_elem_oid`, `_items`.
+    """
+
+    format = Format.BINARY
+
+    # The oid of the items.
+    _elem_oid: ClassVar[int]
+
+    # The format of an item: the length followed by the value.
+    _items: ClassVar[struct.Struct]
+
+    def _load_items(self, data: Buffer) -> list[int]:
+        try:
+            ndim, hasnull, oid, nitems, lbound = _unpack_vector_head(data)
+            items = list(self._items.iter_unpack(data[_VECTOR_HEAD_SIZE:]))
+        except struct.error:
+            raise e.DataError("invalid vector data") from None
+
+        if ndim != 1 or hasnull or oid != self._elem_oid or lbound != 0:
+            raise e.DataError("invalid vector header")
+        if len(items) != nitems:
+            raise e.DataError("invalid vector length")
+
+        size = self._items.size - 4
+        if any(length != size for length, _ in items):
+            raise e.DataError("invalid vector item length")
+
+        return [value for _, value in items]
+
+
+class _IntVectorBinaryDumper(Dumper):
+    """Base class to dump vectors in binary format.
+
+    Subclasses must define `_elem_oid`, `_items`.
+    """
+
+    format = Format.BINARY
+
+    # The oid of the items.
+    _elem_oid: ClassVar[int]
+
+    # The format of an item: the length followed by the value.
+    _items: ClassVar[struct.Struct]
+
+    def dump(self, obj: _IntVector) -> Buffer | None:
+        if not obj:
+            # The server refuses the binary format of an empty vector,
+            # although it is the one it emits.
+            raise e.DataError(
+                f"cannot dump an empty {type(obj).__name__} in binary format"
+            )
+
+        pack = self._items.pack
+        size = self._items.size - 4
+        head = _pack_vector_head(1, 0, self._elem_oid, len(obj), 0)
+        return head + b"".join(pack(size, item) for item in obj)
+
+
+class Int2VectorLoader(Loader):
+    def load(self, data: Buffer) -> Int2Vector:
+        try:
+            return Int2Vector(map(int, bytes(data).split()))
+        except (ValueError, OverflowError):
+            raise e.DataError(f"invalid int2vector value: {bytes(data)!r}") from None
+
+
+class Int2VectorBinaryLoader(_IntVectorBinaryLoader):
+    _elem_oid = _oids.INT2_OID
+    _items = struct.Struct("!ih")
+
+    def load(self, data: Buffer) -> Int2Vector:
+        return Int2Vector(self._load_items(data))
+
+
+class Int2VectorDumper(Dumper):
+    oid = _oids.INT2VECTOR_OID
+
+    def dump(self, obj: Int2Vector) -> Buffer | None:
+        return " ".join(map(str, obj)).encode()
+
+
+class Int2VectorBinaryDumper(_IntVectorBinaryDumper):
+    oid = _oids.INT2VECTOR_OID
+    _elem_oid = _oids.INT2_OID
+    _items = struct.Struct("!ih")
+
+
+class OidVectorLoader(Loader):
+    def load(self, data: Buffer) -> OidVector:
+        try:
+            return OidVector(map(int, bytes(data).split()))
+        except (ValueError, OverflowError):
+            raise e.DataError(f"invalid oidvector value: {bytes(data)!r}") from None
+
+
+class OidVectorBinaryLoader(_IntVectorBinaryLoader):
+    _elem_oid = _oids.OID_OID
+    _items = struct.Struct("!iI")
+
+    def load(self, data: Buffer) -> OidVector:
+        return OidVector(self._load_items(data))
+
+
+class OidVectorDumper(Dumper):
+    oid = _oids.OIDVECTOR_OID
+
+    def dump(self, obj: OidVector) -> Buffer | None:
+        return " ".join(map(str, obj)).encode()
+
+
+class OidVectorBinaryDumper(_IntVectorBinaryDumper):
+    oid = _oids.OIDVECTOR_OID
+    _elem_oid = _oids.OID_OID
+    _items = struct.Struct("!iI")
+
+
 def register_default_adapters(context: AdaptContext) -> None:
     adapters = context.adapters
     adapters.register_loader("pg_lsn", LsnLoader)
@@ -579,3 +786,33 @@ def register_default_adapters(context: AdaptContext) -> None:
     adapters.register_loader("tid", TidBinaryLoader)
     adapters.register_dumper(Tid, TidDumper)
     adapters.register_dumper(Tid, TidBinaryDumper)
+
+
+def register_catalog_vectors(context: AdaptContext | None = None) -> None:
+    """Register the adapters to load and dump the catalog vector types.
+
+    :param context: The context where to register the adapters. If `!None`,
+        register it globally.
+
+    After registration, :sql:`int2vector` and :sql:`oidvector` values are
+    loaded as `Int2Vector` and `OidVector` instead of `!str`.
+
+    .. note::
+
+        Registering the adapters doesn't affect objects already created, even
+        if they are children of the registered context. For instance,
+        registering the adapter globally doesn't affect already existing
+        connections.
+    """
+    adapters = context.adapters if context else postgres.adapters
+
+    # The text dumpers are registered last, to be the default ones, because
+    # an empty vector cannot be dumped in binary format.
+    adapters.register_loader("int2vector", Int2VectorLoader)
+    adapters.register_loader("int2vector", Int2VectorBinaryLoader)
+    adapters.register_dumper(Int2Vector, Int2VectorBinaryDumper)
+    adapters.register_dumper(Int2Vector, Int2VectorDumper)
+    adapters.register_loader("oidvector", OidVectorLoader)
+    adapters.register_loader("oidvector", OidVectorBinaryLoader)
+    adapters.register_dumper(OidVector, OidVectorBinaryDumper)
+    adapters.register_dumper(OidVector, OidVectorDumper)
