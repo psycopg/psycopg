@@ -18,9 +18,13 @@ Psycopg 3.4.0 (unreleased)
 - Add support for :ref:`OAuth authentication <oauth>`: the
   `pq.set_auth_data_hook()` function allows a program to provide OAuth tokens
   and to display the device authorization prompt (:ticket:`#1162`).
-- Add `~types.catalog.Lsn` object for :ref:`LSN adaptation <adapt-lsn>`.
-  Values of type :sql:`pg_lsn` are now returned as `!Lsn` instead of `!str`
-  (:ticket:`#1322`).
+- Add `~types.catalog.Lsn`, `~types.catalog.Xid`, `~types.catalog.Xid8`,
+  `~types.catalog.Cid`, `~types.catalog.Tid` objects for :ref:`catalog types
+  adaptation <adapt-catalog>`. Values of type :sql:`pg_lsn`, :sql:`xid`,
+  :sql:`xid8`, :sql:`cid`, :sql:`tid` are now returned as these objects
+  instead of `!str`. Add `~types.catalog.register_catalog_vectors()` to load
+  :sql:`int2vector` and :sql:`oidvector` values as sequences of numbers
+  (:ticket:`#320, #1322`).
 
 .. rubric:: Other changes
 
