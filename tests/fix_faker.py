@@ -856,6 +856,11 @@ class Faker:
                 m = self.get_matcher(s)
                 m(s, g, w)
 
+    def make_Tid(self, spec):
+        from psycopg.types.catalog import Tid
+
+        return Tid(randrange(0, 2**32), randrange(0, 2**16))
+
     def make_UUID(self, spec):
         return UUID(bytes=bytes([randrange(256) for i in range(16)]))
 
