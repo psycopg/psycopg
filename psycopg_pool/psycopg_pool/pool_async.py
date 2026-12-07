@@ -855,8 +855,9 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
         # If the pool was resized below the number of connections it holds,
         # close the connection instead of returning it. Waiting for `max_idle`
         # wouldn't be enough: in a busy pool connections are never idle.
+        # (max_size is 0 in a null pool with no limit)
         async with self._lock:
-            if excess := (self._nconns > self._max_size):
+            if excess := (0 < self._max_size < self._nconns):
                 self._nconns -= 1
         if excess:
             logger.info(
