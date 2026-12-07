@@ -231,10 +231,11 @@ the details of the objects.
 
 .. note::
 
-    Values of type :sql:`oid` are not handled by this module: they are loaded
-    as Python `!int`. If you need to pass an `!int` to PostgreSQL as an
-    :sql:`oid` you can use the `~psycopg.types.numeric.Oid` wrapper (see
-    :ref:`numeric-wrappers`).
+    Values of type :sql:`oid` and :sql:`oid8` are not handled by this module:
+    they are loaded as Python `!int`. If you need to pass an `!int` to
+    PostgreSQL as an :sql:`oid` or :sql:`oid8` you can use the
+    `~psycopg.types.numeric.Oid` and `~psycopg.types.numeric.Oid8` wrappers
+    (see :ref:`numeric-wrappers`).
 
 
 .. index::
