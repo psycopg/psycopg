@@ -215,6 +215,61 @@ Example::
 
 
 .. index::
+    pair: Catalog types; Data types
+
+.. _adapt-catalog:
+
+Catalog types adaptation
+------------------------
+
+.. versionadded:: 3.4
+
+PostgreSQL uses some data types mostly in its system catalogs and in its
+administration functions. Psycopg provides the wrappers in the
+`psycopg.types.catalog` module to work with them. See :ref:`catalog-api` for
+the details of the objects.
+
+
+.. index::
+    pair: pg_lsn; Data types
+
+.. _adapt-lsn:
+
+LSN
+^^^
+
+PostgreSQL `pg_lsn`__ values, representing a position in the write-ahead log,
+are converted to `~psycopg.types.catalog.Lsn` objects and back.
+
+.. __: https://www.postgresql.org/docs/current/datatype-pg-lsn.html
+
+.. code:: python
+
+    >>> conn.execute("select pg_current_wal_lsn()").fetchone()[0]
+    Lsn('A/F6A948F0')
+
+    >>> from psycopg.types.catalog import Lsn
+    >>> conn.execute("select pg_typeof(%s)", [Lsn("16/B374D848")]).fetchone()[0]
+    'pg_lsn'
+
+`!Lsn` is a `str` subclass, so the code that used to receive :sql:`pg_lsn`
+values as strings will keep working. However, unlike strings, `!Lsn` objects
+compare by position in the log, and support the same arithmetic available
+in PostgreSQL: the difference between two `!Lsn` is a number of bytes, and
+adding or subtracting a number of bytes results in a new `!Lsn`.
+
+.. code:: python
+
+    >>> lsn = Lsn("16/B374D848")
+    >>> lsn > "F/0"     # as a string, it would be lesser
+    True
+    >>> lsn - Lsn("F/0")
+    33075550280
+    >>> lsn + 16
+    Lsn('16/B374D858')
+
+
+.. index::
     pair: hstore; Data types
     pair: dict; Adaptation
 

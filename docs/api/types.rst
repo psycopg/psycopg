@@ -371,6 +371,62 @@ See :ref:`adapt-composite` for details.
         the `!make_object` and `!make_sequence` parameters.
 
 
+.. _catalog-api:
+
+Catalog types wrappers
+----------------------
+
+.. currentmodule:: psycopg.types.catalog
+
+See :ref:`adapt-catalog` for an introduction.
+
+.. autoclass:: Lsn
+
+   :param value: The LSN, either as a string in the PostgreSQL format
+       (``"16/B374D848"``) or as the integer it represents.
+
+   The object represents a value of the PostgreSQL `pg_lsn`__ type.
+
+   .. __: https://www.postgresql.org/docs/current/datatype-pg-lsn.html
+
+   The object is a `str` whose value is the LSN in the canonical PostgreSQL
+   representation (uppercase, with no leading zeros). `!int(lsn)` returns
+   its numeric value.
+
+   Raise `!ValueError` if a string is not a valid LSN, according to the same
+   rules of the :sql:`pg_lsn` input function, and `!OverflowError` if a
+   number, or the result of an operation, is outside the unsigned 64 bits
+   range.
+
+   Unlike strings, `!Lsn` objects are compared by their numeric value. They
+   can be compared with strings too, as long as they are valid LSNs:
+
+   .. code:: python
+
+       >>> Lsn("10/0") > Lsn("F/0")
+       True
+       >>> Lsn("10/0") == "010/00000000"
+       True
+       >>> Lsn("10/0") > "foo"
+       Traceback (most recent call last):
+       ...
+       ValueError: invalid Lsn value: 'foo'
+
+   .. note::
+
+       The hash of the object is the hash of its canonical string, so only
+       the canonical string can be used to look up an `!Lsn` used as a `dict`
+       key or as a `set` member.
+
+   The object supports the same operations available in PostgreSQL:
+
+   - ``Lsn - Lsn`` returns the distance in bytes as `!int`;
+   - ``Lsn + int``, ``int + Lsn``, ``Lsn - int`` return a new `!Lsn`.
+
+   An `!Lsn` is false if its value is ``0/0`` (the invalid LSN), true
+   otherwise.
+
+
 .. _hstore-api:
 
 Hstore adapters

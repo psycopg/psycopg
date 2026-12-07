@@ -18,6 +18,9 @@ Psycopg 3.4.0 (unreleased)
 - Add support for :ref:`OAuth authentication <oauth>`: the
   `pq.set_auth_data_hook()` function allows a program to provide OAuth tokens
   and to display the device authorization prompt (:ticket:`#1162`).
+- Add `~types.catalog.Lsn` object for :ref:`LSN adaptation <adapt-lsn>`.
+  Values of type :sql:`pg_lsn` are now returned as `!Lsn` instead of `!str`
+  (:ticket:`#1322`).
 
 .. rubric:: Other changes
 
