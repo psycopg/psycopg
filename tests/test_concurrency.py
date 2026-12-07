@@ -10,6 +10,7 @@ import signal
 import threading
 import subprocess as sp
 import multiprocessing
+from secrets import token_hex
 
 import pytest
 
@@ -300,7 +301,9 @@ with psycopg.connect({dsn!r}) as conn:
 def test_ctrl_c(conn, dsn):
     conn.autocommit = True
 
-    APPNAME = "test_ctrl_c"
+    # Use a different name at every run: if the test fails it may leave the
+    # backend running, which would be found by a following attempt.
+    appname = f"test_ctrl_c_{token_hex(4)}"
     script = f"""\
 import sys
 import signal
@@ -310,7 +313,7 @@ if sys.platform == "win32":
     # Ctrl-C cannot be sent to a single process group: use Ctrl-Break instead.
     signal.signal(signal.SIGBREAK, signal.default_int_handler)
 
-with psycopg.connect({dsn!r}, application_name={APPNAME!r}) as conn:
+with psycopg.connect({dsn!r}, application_name={appname!r}) as conn:
     conn.execute("select pg_sleep(60)")
 """
 
@@ -333,17 +336,22 @@ with psycopg.connect({dsn!r}, application_name={APPNAME!r}) as conn:
     t = threading.Thread(target=run_process)
     t.start()
 
-    for i in range(20):
+    # Wait for the query to be running, otherwise the cancel request might
+    # reach the server before the query and be ignored.
+    for i in range(50):
         cur = conn.execute(
-            "select pid from pg_stat_activity where application_name = %s", (APPNAME,)
+            """
+            select pid from pg_stat_activity
+            where application_name = %s and state = 'active'
+            """,
+            (appname,),
         )
-
         if rec := cur.fetchone():
             pid = rec[0]
             break
         time.sleep(0.1)
     else:
-        assert False, "process didn't start?"
+        assert False, "query didn't start?"
 
     t0 = time.time()
     assert proc
@@ -369,7 +377,8 @@ def test_systemexit_cancels_query(conn, dsn):
     # https://github.com/psycopg/psycopg/issues/1384
     conn.autocommit = True
 
-    APPNAME = "test_systemexit_cancels_query"
+    # Use a different name at every run: see test_ctrl_c.
+    appname = f"test_systemexit_{token_hex(4)}"
     EXIT_CODE = 42
     script = f"""\
 import sys
@@ -380,7 +389,7 @@ import psycopg
 sig = signal.SIGBREAK if sys.platform == "win32" else signal.SIGTERM
 signal.signal(sig, lambda signum, frame: sys.exit({EXIT_CODE}))
 
-with psycopg.connect({dsn!r}, application_name={APPNAME!r}) as conn:
+with psycopg.connect({dsn!r}, application_name={appname!r}) as conn:
     conn.execute("select pg_sleep(60)")
 """
 
@@ -401,7 +410,7 @@ with psycopg.connect({dsn!r}, application_name={APPNAME!r}) as conn:
                 select pid from pg_stat_activity
                 where application_name = %s and state = 'active'
                 """,
-                (APPNAME,),
+                (appname,),
             )
             if rec := cur.fetchone():
                 pid = rec[0]
