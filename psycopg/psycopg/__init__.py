@@ -7,7 +7,8 @@ psycopg -- PostgreSQL database adapter for Python
 import logging
 
 from . import pq  # noqa: F401 import early to stabilize side effects
-from . import dbapi20, postgres, types
+from . import types  # noqa: F401 exposed by the package
+from . import dbapi20, postgres
 from ._tpc import Xid
 from .copy import AsyncCopy, Copy
 from ._enums import IsolationLevel
@@ -23,6 +24,7 @@ from ._pipeline import Pipeline
 from .connection import Connection
 from .raw_cursor import AsyncRawCursor, AsyncRawServerCursor, RawCursor, RawServerCursor
 from .transaction import AsyncTransaction, Rollback, Transaction
+from .types.array import register_all_arrays
 from .cursor_async import AsyncCursor
 from ._capabilities import Capabilities, capabilities
 from .client_cursor import AsyncClientCursor, ClientCursor
@@ -52,7 +54,7 @@ postgres.register_default_adapters(adapters)
 dbapi20.register_dbapi20_adapters(adapters)
 
 # Must come after all the types have been registered
-types.array.register_all_arrays(adapters)
+register_all_arrays(adapters)
 
 # Note: defining the exported methods helps both Sphynx in documenting that
 # this is the canonical place to obtain them and should be used by MyPy too,
