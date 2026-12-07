@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import pickle
+import struct
 import weakref
 from typing import Any
 
@@ -112,6 +113,19 @@ def test_subtraction() -> None:
     assert Lsn("0/100") - Lsn("0/200") == -0x100
 
 
+def test_subtraction_limits() -> None:
+    lsn_max = Lsn(2**64 - 1)
+    assert lsn_max - Lsn(0) == 2**64 - 1
+    assert Lsn(0) - lsn_max == -(2**64) + 1
+    assert lsn_max - lsn_max == 0
+    assert lsn_max - (2**64 - 1) == Lsn(0)
+    assert Lsn(0) + (2**64 - 1) == lsn_max
+    with pytest.raises(OverflowError):
+        Lsn(0) + 2**200
+    with pytest.raises(OverflowError):
+        Lsn(0) - 2**200
+
+
 def test_subtraction_int() -> None:
     result = Lsn("0/200") - 0x100
     assert result == Lsn("0/100")
@@ -203,6 +217,75 @@ def test_weakref() -> None:
     lsn = Lsn("AB/12345678")
     ref = weakref.ref(lsn)
     assert ref() is lsn
+
+
+def test_no_dict() -> None:
+    assert not hasattr(Lsn("AB/12345678"), "__dict__")
+    with pytest.raises(AttributeError):
+        Lsn("AB/12345678").foo = 1  # type: ignore[attr-defined]
+
+
+def test_surrogates() -> None:
+    with pytest.raises(ValueError, match="invalid Lsn"):
+        Lsn("\ud800/0")
+    assert Lsn("0/0") != "\ud800/0"
+    with pytest.raises(ValueError, match="invalid Lsn"):
+        Lsn("0/0") < "\ud800/0"
+
+
+def test_subclass() -> None:
+    class MyLsn(Lsn):
+        pass
+
+    lsn = MyLsn("a/b")
+    assert type(lsn) is MyLsn
+    assert lsn == Lsn("A/B")
+    assert lsn == "A/B"
+    assert int(lsn) == 0xA_0000000B
+    assert repr(lsn) == "MyLsn('A/B')"
+    assert lsn > Lsn("A/A")
+    assert type(lsn + 1) is Lsn
+    assert lsn - Lsn("A/A") == 1
+
+
+@pytest.mark.parametrize(
+    "data",
+    [b"", b"0", b"0/", b"/0", b"0/0/0", b"g/0"]
+    + [b"0/100000000", b" 0/0", b"0/0\x00", b"\xff/0"],
+)
+def test_text_loader_bad_data(data: bytes) -> None:
+    loader = psycopg.adapters.get_loader(3220, psycopg.pq.Format.TEXT)
+    assert loader
+    with pytest.raises(ValueError):
+        loader(3220).load(data)
+
+
+@pytest.mark.parametrize("data", [b"", b"\x00" * 7, b"\x00" * 9])
+def test_binary_loader_bad_data(data: bytes) -> None:
+    loader = psycopg.adapters.get_loader(3220, psycopg.pq.Format.BINARY)
+    assert loader
+    with pytest.raises((ValueError, struct.error)):
+        loader(3220).load(data)
+
+
+@pytest.mark.parametrize("value", [0, 1, 0xAB_12345678, 2**64 - 1])
+@pytest.mark.parametrize("format", psycopg.pq.Format)
+def test_loaders_dumpers(value: int, format: psycopg.pq.Format) -> None:
+    lsn = Lsn(value)
+    dumper = psycopg.adapters.get_dumper(Lsn, psycopg.adapt.PyFormat.from_pq(format))
+    data = dumper(Lsn).dump(lsn)
+    assert data is not None
+    if format == psycopg.pq.Format.TEXT:
+        assert bytes(data) == str(lsn).encode()
+    else:
+        assert bytes(data) == value.to_bytes(8, "big")
+
+    loader = psycopg.adapters.get_loader(3220, format)
+    assert loader
+    got = loader(3220).load(bytes(data))
+    assert type(got) is Lsn
+    assert got == lsn
+    assert int(got) == value
 
 
 def test_lsn_text_loader_registered() -> None:

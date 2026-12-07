@@ -7,13 +7,14 @@ Adapters for catalog types.
 from __future__ import annotations
 
 import re
-from typing import ClassVar, overload
+from typing import TYPE_CHECKING, ClassVar, overload
 
 from .. import _oids
 from ..pq import Format
 from ..abc import AdaptContext, Buffer
 from ..adapt import Dumper, Loader
 from .._struct import pack_uint8, unpack_uint8
+from .._cmodule import _psycopg
 
 
 class Lsn(str):
@@ -138,6 +139,11 @@ class Lsn(str):
     @classmethod
     def _to_value(cls, s: str) -> int:
         return s._value if isinstance(s, Lsn) else cls._parse_lsn(s)
+
+
+# Use the C implementation of the object if available.
+if _psycopg and not TYPE_CHECKING:
+    Lsn = _psycopg.Lsn  # noqa: F811
 
 
 class LsnLoader(Loader):
