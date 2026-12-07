@@ -852,6 +852,25 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
                 self.run_task(AddConnection(self))
                 return
 
+        # If the pool was resized below the number of connections it holds,
+        # close the connection instead of returning it. Waiting for `max_idle`
+        # wouldn't be enough: in a busy pool connections are never idle.
+        # (max_size is 0 in a null pool with no limit)
+        # Check without the lock first, to avoid taking it on every return.
+        excess = False
+        if 0 < self._max_size < self._nconns:
+            async with self._lock:
+                if excess := (0 < self._max_size < self._nconns):
+                    self._nconns -= 1
+        if excess:
+            logger.info(
+                "closing connection returned to %r: pool larger than max_size=%s",
+                self.name,
+                self._max_size,
+            )
+            await self._close_connection(conn)
+            return
+
         # Check if the connection is past its best before date
         if conn._created_at <= self._drained_at or conn._expire_at <= monotonic():
             logger.info("discarding expired connection")

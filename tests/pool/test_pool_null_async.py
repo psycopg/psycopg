@@ -445,6 +445,49 @@ async def test_bad_resize(dsn, min_size, max_size):
             await p.resize(min_size=min_size, max_size=max_size)
 
 
+async def test_resize_shrink_max_size_in_use(dsn):
+    got: list[Any] = []
+
+    async def worker():
+        async with p.connection(timeout=2.0) as conn:
+            got.append(conn)
+
+    async with pool.AsyncNullConnectionPool(dsn, max_size=2) as p:
+        conn1 = await p.getconn()
+        conn2 = await p.getconn()
+        t = spawn(worker)
+        await ensure_waiting(p)
+        await p.resize(0, 1)
+
+        # The connection exceeding the new max_size is closed, not passed on.
+        await p.putconn(conn1)
+        assert conn1.closed
+        assert len(p._waiting) == 1
+
+        await p.putconn(conn2)
+        await gather(t)
+        assert got == [conn2]
+
+
+async def test_resize_unlimited_with_waiting(dsn):
+    got: list[Any] = []
+
+    async def worker():
+        async with p.connection(timeout=2.0) as conn:
+            got.append(conn)
+
+    async with pool.AsyncNullConnectionPool(dsn, max_size=1) as p:
+        conn1 = await p.getconn()
+        t = spawn(worker)
+        await ensure_waiting(p)
+
+        # max_size 0 means no limit: no connection is in excess.
+        await p.resize(0, 0)
+        await p.putconn(conn1)
+        await gather(t)
+        assert got == [conn1]
+
+
 @pytest.mark.slow
 @pytest.mark.timing
 @pytest.mark.crdb_skip("backend pid")

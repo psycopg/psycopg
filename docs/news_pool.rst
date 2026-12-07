@@ -33,6 +33,9 @@ psycopg_pool 3.3.4 (unreleased)
   free-threaded Python (:ticket:`#1512`).
 - Don't swallow the cancellation of a task returning to the pool a connection
   in a transaction (:ticket:`#1533`).
+- Close the connections returned to the pool exceeding a `!max_size` reduced
+  by `~ConnectionPool.resize()`; the pool could stay above `!max_size`
+  indefinitely if busy (:ticket:`#1542`).
 
 
 Current release
