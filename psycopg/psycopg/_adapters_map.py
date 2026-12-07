@@ -150,7 +150,15 @@ class AdaptersMap:
                     self._dumpers[fmt] = self._dumpers[fmt].copy()
                     self._own_dumpers[fmt] = True
 
-                self._dumpers[fmt][cls] = dumper
+                dmap = self._dumpers[fmt]
+                if isinstance(cls, str):
+                    # Drop the classes with this name already in the map, which
+                    # would be found before the name on lookup.
+                    for k in [k for k in dmap if isinstance(k, type)]:
+                        if f"{k.__module__}.{k.__qualname__}" == cls:
+                            del dmap[k]
+
+                dmap[cls] = dumper
 
         # Register the dumper by oid, if the oid of the dumper is fixed
         if dumper.oid:
