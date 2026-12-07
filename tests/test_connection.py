@@ -871,6 +871,71 @@ def test_get_connection_params(conn_cls, dsn, kwargs, exp, setpgenv):
     assert timeout_from_conninfo(params) == exp[1]
 
 
+def _two_hosts_dsn(dsn: str) -> str:
+    """Return `!dsn` with its host repeated, to make two connection attempts."""
+    info = conninfo_to_dict(dsn)
+    info.pop("hostaddr", None)
+    host = str(info.get("host", os.environ.get("PGHOST", "")))
+    info["host"] = f"{host},{host}"
+    return make_conninfo("", **info)
+
+
+def test_get_attempt_params(conn_cls, dsn):
+    calls = []
+
+    class MyConnection(conn_cls):  # type: ignore[valid-type,misc]
+
+        @classmethod
+        def _get_attempt_params(cls, params):
+            params = super()._get_attempt_params(params)
+            calls.append(params)
+            return {**params, "application_name": f"attempt-{len(calls)}"}
+
+    with MyConnection.connect(dsn) as conn:
+        assert len(calls) == 1
+        assert conn.info.get_parameters()["application_name"] == "attempt-1"
+
+
+def test_get_attempt_params_per_host(conn_cls, dsn):
+    calls = []
+
+    class MyConnection(conn_cls):  # type: ignore[valid-type,misc]
+
+        @classmethod
+        def _get_attempt_params(cls, params):
+            calls.append(params)
+            if len(calls) == 1:
+                raise e.OperationalError("first attempt refused")
+            return params
+
+    with MyConnection.connect(_two_hosts_dsn(dsn)) as conn:
+        assert conn.info.status == pq.ConnStatus.OK
+
+    # Every attempt gets the parameters of its host only.
+    assert len(calls) == 2
+    for params in calls:
+        assert "," not in params.get("host", "")
+
+
+def test_get_attempt_params_errors(conn_cls, dsn):
+    calls = []
+
+    class MyConnection(conn_cls):  # type: ignore[valid-type,misc]
+
+        @classmethod
+        def _get_attempt_params(cls, params):
+            calls.append(params)
+            raise e.OperationalError(f"attempt {len(calls)} refused")
+
+    with pytest.raises(psycopg.OperationalError) as ex:
+        MyConnection.connect(_two_hosts_dsn(dsn))
+
+    msg = str(ex.value)
+    assert MULTI_FAILURE_MESSAGE in msg
+    assert "attempt 1 refused" in msg
+    assert "attempt 2 refused" in msg
+
+
 def test_connect_context_adapters(conn_cls, dsn):
     ctx = psycopg.adapt.AdaptersMap(psycopg.adapters)
     ctx.register_dumper(str, make_bin_dumper("b"))

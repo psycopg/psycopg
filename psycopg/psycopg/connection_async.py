@@ -122,6 +122,7 @@ class AsyncConnection(BaseConnection[Row]):
             descr = "host: %r, port: %r, hostaddr: %r" % tdescr
             logger.debug("connection attempt: %s", descr)
             try:
+                attempt = await cls._get_attempt_params(attempt)
                 conninfo = make_conninfo("", **attempt)
                 rv = await cls._connect_attempt(conninfo, timeout=timeout)
             except e._WaitTimeout:
@@ -222,6 +223,16 @@ class AsyncConnection(BaseConnection[Row]):
     async def _get_connection_params(cls, conninfo: str, **kwargs: Any) -> ConnDict:
         """Manipulate connection parameters before connecting."""
         return conninfo_to_dict(conninfo, **kwargs)
+
+    @classmethod
+    async def _get_attempt_params(cls, params: ConnDict) -> ConnDict:
+        """Manipulate the parameters of a single connection attempt.
+
+        Called once for every host to try, after the host lists have been
+        split into separate attempts, with the parameters of that host only.
+        An `~psycopg.Error` raised is recorded as the failure of the attempt.
+        """
+        return params
 
     async def close(self) -> None:
         """Close the database connection."""
