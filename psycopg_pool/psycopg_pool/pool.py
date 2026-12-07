@@ -760,9 +760,12 @@ class ConnectionPool(Generic[CT], BasePool):
         # close the connection instead of returning it. Waiting for `max_idle`
         # wouldn't be enough: in a busy pool connections are never idle.
         # (max_size is 0 in a null pool with no limit)
-        with self._lock:
-            if excess := (0 < self._max_size < self._nconns):
-                self._nconns -= 1
+        # Check without the lock first, to avoid taking it on every return.
+        excess = False
+        if 0 < self._max_size < self._nconns:
+            with self._lock:
+                if excess := (0 < self._max_size < self._nconns):
+                    self._nconns -= 1
         if excess:
             logger.info(
                 "closing connection returned to %r: pool larger than max_size=%s",
