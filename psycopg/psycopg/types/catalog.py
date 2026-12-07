@@ -15,7 +15,8 @@ from .. import errors as e
 from ..pq import Format
 from ..abc import AdaptContext, Buffer
 from ..adapt import Dumper, Loader
-from .._struct import pack_uint8, unpack_uint8
+from .._compat import Self
+from .._struct import pack_uint4, pack_uint8, unpack_uint4, unpack_uint8
 from .._cmodule import _psycopg
 
 
@@ -148,6 +149,138 @@ if _psycopg and not TYPE_CHECKING:
     Lsn = _psycopg.Lsn  # noqa: F811
 
 
+class _UintStr(str):
+    """Base class for the catalog types represented by an unsigned integer.
+
+    Subclass of ``str`` so existing code that receives these types as plain
+    strings continues to work. Subclasses must define `_bits`.
+    """
+
+    __slots__ = ("_value", "__weakref__")
+
+    _value: int
+    _bits: ClassVar[int]
+
+    # Stricter than the PostgreSQL input functions, which, depending on the
+    # server version, also accept spaces, signs, octal and hex numbers.
+    _re_uint: ClassVar[re.Pattern[str]] = re.compile(r"0|[1-9][0-9]*")
+
+    def __new__(cls, value: int | str) -> Self:
+        name = cls.__name__
+        if isinstance(value, str):
+            value = cls._parse(value)
+        elif not isinstance(value, int):
+            raise TypeError(
+                f"{name}() argument must be int or str, not {type(value).__name__}"
+            )
+
+        if not 0 <= value < 1 << cls._bits:
+            raise OverflowError(
+                f"{name} value must be in the unsigned {cls._bits} bits range"
+            )
+
+        rv = super().__new__(cls, str(value))
+        rv._value = value
+        return rv
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({super().__repr__()})"
+
+    def __reduce__(self) -> tuple[type[Self], tuple[int]]:
+        return (type(self), (self._value,))
+
+    def __int__(self) -> int:
+        return self._value
+
+    def __bool__(self) -> bool:
+        return bool(self._value)
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, _UintStr):
+            return self._value == other._value
+        if isinstance(other, str):
+            try:
+                return self._value == self._parse(other)
+            except ValueError:
+                return False
+        return NotImplemented
+
+    def __ne__(self, other: object) -> bool:
+        if isinstance(other, str):
+            return not self.__eq__(other)
+        return NotImplemented
+
+    __hash__ = str.__hash__
+
+    # PostgreSQL defines no ordering for most of these types. Raise instead
+    # of returning NotImplemented, which would fall back on the str ordering.
+    def _unorderable(self, other: object) -> bool:
+        raise TypeError(f"{type(self).__name__} objects cannot be ordered")
+
+    __lt__ = __le__ = __gt__ = __ge__ = _unorderable
+
+    @classmethod
+    def _parse(cls, s: str) -> int:
+        if not cls._re_uint.fullmatch(s):
+            raise ValueError(f"invalid {cls.__name__} value: {s!r}")
+        return int(s)
+
+    @classmethod
+    def _to_value(cls, s: str) -> int:
+        return s._value if isinstance(s, _UintStr) else cls._parse(s)
+
+
+class Xid(_UintStr):
+    """PostgreSQL transaction identifier (32 bits)."""
+
+    __slots__ = ()
+    _bits = 32
+
+
+class Xid8(_UintStr):
+    """PostgreSQL full transaction identifier (64 bits)."""
+
+    __slots__ = ()
+    _bits = 64
+
+    @property
+    def epoch(self) -> int:
+        """The number of times the 32 bits transaction counter wrapped around."""
+        return self._value >> 32
+
+    @property
+    def xid(self) -> Xid:
+        """The 32 bits transaction identifier, without the epoch."""
+        return Xid(self._value & 0xFFFFFFFF)
+
+    def __lt__(self, other: object) -> bool:
+        if isinstance(other, str):
+            return self._value < self._to_value(other)
+        return NotImplemented
+
+    def __le__(self, other: object) -> bool:
+        if isinstance(other, str):
+            return self._value <= self._to_value(other)
+        return NotImplemented
+
+    def __gt__(self, other: object) -> bool:
+        if isinstance(other, str):
+            return self._value > self._to_value(other)
+        return NotImplemented
+
+    def __ge__(self, other: object) -> bool:
+        if isinstance(other, str):
+            return self._value >= self._to_value(other)
+        return NotImplemented
+
+
+class Cid(_UintStr):
+    """PostgreSQL command identifier (32 bits)."""
+
+    __slots__ = ()
+    _bits = 32
+
+
 class LsnLoader(Loader):
     def load(self, data: Buffer) -> Lsn:
         try:
@@ -182,9 +315,123 @@ class LsnBinaryDumper(Dumper):
         return pack_uint8(int(obj))
 
 
+class XidLoader(Loader):
+    def load(self, data: Buffer) -> Xid:
+        try:
+            return Xid(str(data, "utf-8"))
+        except (ValueError, OverflowError):
+            raise e.DataError(f"invalid Xid value: {bytes(data)!r}") from None
+
+
+class XidBinaryLoader(Loader):
+    format = Format.BINARY
+
+    def load(self, data: Buffer) -> Xid:
+        try:
+            value = unpack_uint4(data)[0]
+        except struct.error:
+            raise e.DataError("invalid Xid data") from None
+        return Xid(value)
+
+
+class XidDumper(Dumper):
+    oid = _oids.XID_OID
+
+    def dump(self, obj: Xid) -> Buffer | None:
+        return str(obj).encode()
+
+
+class XidBinaryDumper(Dumper):
+    format = Format.BINARY
+    oid = _oids.XID_OID
+
+    def dump(self, obj: Xid) -> Buffer | None:
+        return pack_uint4(int(obj))
+
+
+class Xid8Loader(Loader):
+    def load(self, data: Buffer) -> Xid8:
+        try:
+            return Xid8(str(data, "utf-8"))
+        except (ValueError, OverflowError):
+            raise e.DataError(f"invalid Xid8 value: {bytes(data)!r}") from None
+
+
+class Xid8BinaryLoader(Loader):
+    format = Format.BINARY
+
+    def load(self, data: Buffer) -> Xid8:
+        try:
+            value = unpack_uint8(data)[0]
+        except struct.error:
+            raise e.DataError("invalid Xid8 data") from None
+        return Xid8(value)
+
+
+class Xid8Dumper(Dumper):
+    oid = _oids.XID8_OID
+
+    def dump(self, obj: Xid8) -> Buffer | None:
+        return str(obj).encode()
+
+
+class Xid8BinaryDumper(Dumper):
+    format = Format.BINARY
+    oid = _oids.XID8_OID
+
+    def dump(self, obj: Xid8) -> Buffer | None:
+        return pack_uint8(int(obj))
+
+
+class CidLoader(Loader):
+    def load(self, data: Buffer) -> Cid:
+        try:
+            return Cid(str(data, "utf-8"))
+        except (ValueError, OverflowError):
+            raise e.DataError(f"invalid Cid value: {bytes(data)!r}") from None
+
+
+class CidBinaryLoader(Loader):
+    format = Format.BINARY
+
+    def load(self, data: Buffer) -> Cid:
+        try:
+            value = unpack_uint4(data)[0]
+        except struct.error:
+            raise e.DataError("invalid Cid data") from None
+        return Cid(value)
+
+
+class CidDumper(Dumper):
+    oid = _oids.CID_OID
+
+    def dump(self, obj: Cid) -> Buffer | None:
+        return str(obj).encode()
+
+
+class CidBinaryDumper(Dumper):
+    format = Format.BINARY
+    oid = _oids.CID_OID
+
+    def dump(self, obj: Cid) -> Buffer | None:
+        return pack_uint4(int(obj))
+
+
 def register_default_adapters(context: AdaptContext) -> None:
     adapters = context.adapters
     adapters.register_loader("pg_lsn", LsnLoader)
     adapters.register_loader("pg_lsn", LsnBinaryLoader)
     adapters.register_dumper(Lsn, LsnDumper)
     adapters.register_dumper(Lsn, LsnBinaryDumper)
+    adapters.register_loader("xid", XidLoader)
+    adapters.register_loader("xid", XidBinaryLoader)
+    adapters.register_dumper(Xid, XidDumper)
+    adapters.register_dumper(Xid, XidBinaryDumper)
+    adapters.register_loader("xid8", Xid8Loader)
+    adapters.register_loader("xid8", Xid8BinaryLoader)
+    adapters.register_dumper(Xid8, Xid8Dumper)
+    adapters.register_dumper(Xid8, Xid8BinaryDumper)
+    adapters.register_loader("cid", CidLoader)
+    adapters.register_loader("cid", CidBinaryLoader)
+    adapters.register_dumper(Cid, CidDumper)
+    adapters.register_dumper(Cid, CidBinaryDumper)
