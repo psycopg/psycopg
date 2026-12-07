@@ -30,13 +30,13 @@ Suggested usage::
 
 import inspect
 import logging
-from typing import Any
+from typing import Any, Self
 from functools import wraps
 from collections.abc import Callable
 
 from . import PGconn, abc
 from .misc import connection_summary
-from .._compat import Self, TypeVar
+from .._compat import TypeVar
 
 Func = TypeVar("Func", bound=Callable[..., Any])
 

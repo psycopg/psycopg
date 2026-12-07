@@ -9,13 +9,13 @@ from __future__ import annotations
 import codecs
 import string
 from abc import ABC, abstractmethod
-from typing import Any, overload
+from typing import Any, LiteralString, overload
 from collections.abc import Iterable, Iterator, Sequence
 
 from .pq import Escaping
 from .abc import AdaptContext
 from ._enums import PyFormat
-from ._compat import LiteralString, Template
+from ._compat import Template
 from ._encodings import conn_encoding
 from ._transformer import Transformer
 

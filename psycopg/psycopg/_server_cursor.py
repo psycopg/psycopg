@@ -9,14 +9,13 @@ psycopg server-side cursor (sync).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, overload
+from typing import TYPE_CHECKING, Any, Self, overload
 from collections.abc import Iterable
 
 from . import errors as e
 from .abc import Params, Query
 from .rows import Row, RowFactory
 from .cursor import Cursor
-from ._compat import Self
 from ._server_cursor_base import ServerCursorMixin
 
 if TYPE_CHECKING:

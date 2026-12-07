@@ -6,7 +6,7 @@ from __future__ import annotations
 import logging
 import weakref
 from time import time
-from typing import Any
+from typing import Any, assert_type
 from collections import Counter
 
 import pytest
@@ -16,7 +16,7 @@ from psycopg.pq import TransactionStatus
 from psycopg.rows import Row, TupleRow, class_row
 
 from .. import acompat
-from ..utils import assert_type, set_autocommit, skip_free_threaded
+from ..utils import set_autocommit, skip_free_threaded
 from ..acompat import Event, gather, sleep, spawn
 from .test_pool_common import delay_connection
 

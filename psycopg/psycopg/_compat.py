@@ -7,12 +7,7 @@ compatibility functions for different Python versions
 from __future__ import annotations
 
 import sys
-from typing import Any, Iterator
-
-if sys.version_info >= (3, 11):
-    from typing import LiteralString, Self
-else:
-    from typing_extensions import LiteralString, Self
+from typing import Any, Iterator, Self
 
 if sys.version_info >= (3, 12):
     from typing import TypeAliasType
@@ -63,8 +58,6 @@ else:
 
 __all__ = [
     "Interpolation",
-    "LiteralString",
-    "Self",
     "Template",
     "TypeAliasType",
     "TypeVar",

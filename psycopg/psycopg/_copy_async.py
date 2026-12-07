@@ -9,12 +9,11 @@ from __future__ import annotations
 import logging
 from abc import ABC, abstractmethod
 from types import TracebackType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 from collections.abc import AsyncIterator, Sequence
 
 from . import errors as e
 from . import pq
-from ._compat import Self
 from ._acompat import AQueue, AWorker, agather, aspawn
 from ._copy_base import FLUSH_THRESHOLD, MAX_BUFFER_SIZE, QUEUE_SIZE, BaseCopy
 from .generators import copy_end, copy_to

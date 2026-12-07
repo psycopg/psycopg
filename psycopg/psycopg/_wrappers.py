@@ -6,7 +6,7 @@ Wrappers for numeric types.
 
 # Wrappers to force numbers to be cast as specific PostgreSQL types
 
-from ._compat import Self
+from typing import Self
 
 # These types are implemented here but exposed by `psycopg.types.numeric`.
 # They are defined here to avoid a circular import.

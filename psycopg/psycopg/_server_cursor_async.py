@@ -6,13 +6,12 @@ psycopg server-side cursor (async).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, overload
+from typing import TYPE_CHECKING, Any, Self, overload
 from collections.abc import Iterable
 
 from . import errors as e
 from .abc import Params, Query
 from .rows import AsyncRowFactory, Row
-from ._compat import Self
 from .cursor_async import AsyncCursor
 from ._server_cursor_base import ServerCursorMixin
 

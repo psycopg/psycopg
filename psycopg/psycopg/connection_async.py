@@ -10,7 +10,7 @@ import logging
 import warnings
 from time import monotonic
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, cast, overload
+from typing import TYPE_CHECKING, Any, Self, cast, overload
 from contextlib import asynccontextmanager
 from collections.abc import AsyncGenerator, AsyncIterator
 
@@ -23,7 +23,7 @@ from ._tpc import Xid
 from .rows import AsyncRowFactory, Row, args_row, tuple_row
 from .adapt import AdaptersMap
 from ._enums import IsolationLevel
-from ._compat import Self, Template
+from ._compat import Template
 from ._acompat import ALock
 from .conninfo import conninfo_attempts_async, conninfo_to_dict, make_conninfo
 from .conninfo import timeout_from_conninfo

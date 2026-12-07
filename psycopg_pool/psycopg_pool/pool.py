@@ -14,7 +14,7 @@ import warnings
 from abc import ABC, abstractmethod
 from time import monotonic
 from types import TracebackType
-from typing import Any, Generic, cast
+from typing import Any, Generic, Self, cast
 from weakref import ref
 from contextlib import contextmanager, suppress
 from collections import deque
@@ -28,7 +28,7 @@ from .abc import CT, ConnectFailedCB, ConnectionCB, ConninfoParam, KwargsParam
 from .base import AttemptWithBackoff, BasePool
 from .sched import Scheduler
 from .errors import PoolClosed, PoolTimeout, TooManyRequests
-from ._compat import PSYCOPG_VERSION, PoolConnection, Self
+from ._compat import PSYCOPG_VERSION, PoolConnection
 from ._acompat import Condition, Event, Lock, Queue, Stats, Worker, current_thread_name
 from ._acompat import gather, sleep, spawn
 
