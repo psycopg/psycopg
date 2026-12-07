@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import copy
 import pickle
-import struct
 import weakref
 from typing import Any
 
@@ -256,7 +255,7 @@ def test_subclass() -> None:
 def test_text_loader_bad_data(data: bytes) -> None:
     loader = psycopg.adapters.get_loader(3220, psycopg.pq.Format.TEXT)
     assert loader
-    with pytest.raises(ValueError):
+    with pytest.raises(psycopg.DataError, match="invalid Lsn value"):
         loader(3220).load(data)
 
 
@@ -264,7 +263,7 @@ def test_text_loader_bad_data(data: bytes) -> None:
 def test_binary_loader_bad_data(data: bytes) -> None:
     loader = psycopg.adapters.get_loader(3220, psycopg.pq.Format.BINARY)
     assert loader
-    with pytest.raises((ValueError, struct.error)):
+    with pytest.raises(psycopg.DataError, match="invalid Lsn data"):
         loader(3220).load(data)
 
 

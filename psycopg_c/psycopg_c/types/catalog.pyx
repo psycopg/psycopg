@@ -245,7 +245,7 @@ cdef class LsnLoader(CLoader):
         cdef uint64_t value
         if _lsn_parse(data, length, &value) < 0:
             s = PyUnicode_DecodeUTF8(data, length, "replace")
-            raise ValueError(f"invalid Lsn value: {s!r}")
+            raise e.DataError(f"invalid Lsn value: {s!r}")
         return _lsn_from_uint64(Lsn, value)
 
 
@@ -257,7 +257,7 @@ cdef class LsnBinaryLoader(CLoader):
     cdef object cload(self, const char *data, size_t length):
         cdef uint64_t bedata
         if length != sizeof(bedata):
-            raise ValueError("invalid Lsn data")
+            raise e.DataError("invalid Lsn data")
         memcpy(&bedata, data, sizeof(bedata))
         return _lsn_from_uint64(Lsn, endian.be64toh(bedata))
 

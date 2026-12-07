@@ -7,9 +7,11 @@ Adapters for catalog types.
 from __future__ import annotations
 
 import re
+import struct
 from typing import TYPE_CHECKING, ClassVar, overload
 
 from .. import _oids
+from .. import errors as e
 from ..pq import Format
 from ..abc import AdaptContext, Buffer
 from ..adapt import Dumper, Loader
@@ -148,14 +150,21 @@ if _psycopg and not TYPE_CHECKING:
 
 class LsnLoader(Loader):
     def load(self, data: Buffer) -> Lsn:
-        return Lsn(str(data, "utf-8"))
+        try:
+            return Lsn(str(data, "utf-8"))
+        except ValueError:
+            raise e.DataError(f"invalid Lsn value: {bytes(data)!r}") from None
 
 
 class LsnBinaryLoader(Loader):
     format = Format.BINARY
 
     def load(self, data: Buffer) -> Lsn:
-        return Lsn(unpack_uint8(data)[0])
+        try:
+            value = unpack_uint8(data)[0]
+        except struct.error:
+            raise e.DataError("invalid Lsn data") from None
+        return Lsn(value)
 
 
 class LsnDumper(Dumper):
