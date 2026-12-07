@@ -23,14 +23,16 @@ Supported systems
 
 The Psycopg version documented here has *official and tested* support for:
 
-- Python: from version 3.10 to 3.15
+- Python: from version 3.11 to 3.15
 
+  - Python 3.10 is supported in Psycopg versions before 3.4
   - Python 3.8 and 3.9 are supported in Psycopg versions before 3.3
   - Python 3.7 is supported in Psycopg versions before 3.2
   - Python 3.6 is supported in Psycopg versions before 3.1
 
-- PyPy: from version 3.10 to 3.12
+- PyPy: from version 3.11 to 3.12
 
+  - PyPy 3.10 is supported in Psycopg versions before 3.4
   - PyPy 3.9 is supported in Psycopg versions before 3.3
   - **Note:** Only the pure Python installation is currently supported.
 

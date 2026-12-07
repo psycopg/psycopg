@@ -7,7 +7,6 @@ requires = [
     #
     "setuptools == 84.1.0",
     "wheel >= 0.37",
-    "tomli >= 2.0.1; python_version < '3.11'",
 ]
 
 # The cython_backend is a build backend adding a Cython dependency if the c
@@ -35,7 +34,6 @@ classifiers = [
     "Operating System :: POSIX",
     "Programming Language :: Cython",
     "Programming Language :: Python :: 3 :: Only",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -47,7 +45,7 @@ classifiers = [
     "Topic :: Software Development",
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
-requires-python = ">= 3.10"
+requires-python = ">= 3.11"
 
 [[project.authors]]
 name = "Daniele Varrazzo"

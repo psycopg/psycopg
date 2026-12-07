@@ -10,15 +10,10 @@ otherwise it only relies on the c files to have been precompiled.
 from __future__ import annotations
 
 import os
-import sys
+import tomllib
 from typing import Any
 
 from setuptools import build_meta
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
 
 def get_requires_for_build_wheel(config_settings: Any = None) -> list[str]:

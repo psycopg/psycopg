@@ -34,6 +34,7 @@ Psycopg 3.4.0 (unreleased)
   `pq.OAuthBearerRequest`, `pq.OAuthBearerRequestV2`, `pq.PromptOAuthDevice`,
   `pq.AuthData`, `pq.get_auth_data_hook()`, `Capabilities.has_oauth_hook()`,
   `Capabilities.has_oauth_hook_v2()`.
+- Drop support for Python 3.10 (:ticket:`#1546`).
 
 
 Current release
