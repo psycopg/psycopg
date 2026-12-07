@@ -703,6 +703,22 @@ def test_resize_grown_pool(dsn):
             p.putconn(conn)
 
 
+def test_resize_shrink_max_size_in_use(dsn):
+    with pool.ConnectionPool(dsn, min_size=2, max_size=4) as p:
+        conns = [p.getconn() for _ in range(4)]
+        p.resize(1, 2)
+        assert p.get_stats()["pool_size"] == 4
+
+        # The connections returned exceeding the new max_size are closed,
+        # without waiting for max_idle (which never happens in a busy pool).
+        for conn in conns:
+            p.putconn(conn)
+
+        assert p.get_stats()["pool_size"] == 2
+        assert len(p._pool) == 2
+        assert [conn.closed for conn in conns] == [True, True, False, False]
+
+
 @pytest.mark.parametrize("min_size, max_size", [(0, 0), (-1, None), (4, 2)])
 def test_bad_resize(dsn, min_size, max_size):
     with pool.ConnectionPool() as p:
