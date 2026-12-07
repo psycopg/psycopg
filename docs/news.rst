@@ -7,11 +7,11 @@
 ``psycopg`` release notes
 =========================
 
-Future releases
+Current release
 ---------------
 
-Psycopg 3.3.10 (unreleased)
-^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Psycopg 3.3.10
+^^^^^^^^^^^^^^
 
 - Fix dumping nested empty lists in binary :sql:`COPY` after
   `~Copy.set_types()`, or wherever the array type is known (:ticket:`#1349`).
@@ -34,9 +34,6 @@ Psycopg 3.3.10 (unreleased)
 - Don't raise `!DataError` dumping a list containing the same list object
   more than once (:ticket:`#1535`).
 
-
-Current release
----------------
 
 Psycopg 3.3.9
 ^^^^^^^^^^^^^
