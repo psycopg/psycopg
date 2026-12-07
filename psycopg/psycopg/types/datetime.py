@@ -710,24 +710,24 @@ _uspad = [0, 100_000, 10_000, 1_000, 100, 10, 1]
 
 def register_default_adapters(context: AdaptContext) -> None:
     adapters = context.adapters
-    adapters.register_dumper("datetime.date", DateDumper)
-    adapters.register_dumper("datetime.date", DateBinaryDumper)
+    adapters.register_dumper(date, DateDumper)
+    adapters.register_dumper(date, DateBinaryDumper)
 
     # first register dumpers for 'timetz' oid, then the proper ones on time type.
-    adapters.register_dumper("datetime.time", TimeTzDumper)
-    adapters.register_dumper("datetime.time", TimeTzBinaryDumper)
-    adapters.register_dumper("datetime.time", TimeDumper)
-    adapters.register_dumper("datetime.time", TimeBinaryDumper)
+    adapters.register_dumper(time, TimeTzDumper)
+    adapters.register_dumper(time, TimeTzBinaryDumper)
+    adapters.register_dumper(time, TimeDumper)
+    adapters.register_dumper(time, TimeBinaryDumper)
 
     # first register dumpers for 'timestamp' oid, then the proper ones
     # on the datetime type.
-    adapters.register_dumper("datetime.datetime", DatetimeNoTzDumper)
-    adapters.register_dumper("datetime.datetime", DatetimeNoTzBinaryDumper)
-    adapters.register_dumper("datetime.datetime", DatetimeDumper)
-    adapters.register_dumper("datetime.datetime", DatetimeBinaryDumper)
+    adapters.register_dumper(datetime, DatetimeNoTzDumper)
+    adapters.register_dumper(datetime, DatetimeNoTzBinaryDumper)
+    adapters.register_dumper(datetime, DatetimeDumper)
+    adapters.register_dumper(datetime, DatetimeBinaryDumper)
 
-    adapters.register_dumper("datetime.timedelta", TimedeltaDumper)
-    adapters.register_dumper("datetime.timedelta", TimedeltaBinaryDumper)
+    adapters.register_dumper(timedelta, TimedeltaDumper)
+    adapters.register_dumper(timedelta, TimedeltaBinaryDumper)
 
     adapters.register_loader("date", DateLoader)
     adapters.register_loader("date", DateBinaryLoader)
