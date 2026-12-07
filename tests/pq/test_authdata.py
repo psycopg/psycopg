@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import gc
+import sys
 import socket
 import logging
 import weakref
@@ -15,6 +15,7 @@ import psycopg
 import psycopg.generators
 from psycopg import pq
 
+from ..fix_gc import GCFixture
 from ..fix_oauth import FakeOAuthServer, live_auth_requests
 
 pytestmark = [
@@ -587,6 +588,9 @@ def test_async_cleanup_error(
     assert oauth_server.tokens == ["my-token"]
 
 
+gc_collect = GCFixture.collect
+
+
 def start_async(oauth_server: FakeOAuthServer, flow: AsyncFlow) -> pq.abc.PGconn:
     """Start a connection and return it waiting for the token."""
     pgconn = pq.PGconn.connect_start(oauth_server.conninfo.encode())
@@ -613,6 +617,9 @@ def test_async_abandoned_del(oauth_server: FakeOAuthServer, flow: AsyncFlow) -> 
     pgconn_id = id(pgconn)
     flow.polls.clear()
     del pgconn
+    if sys.implementation.name == "pypy":
+        # No refcount: the object is only finalized by the gc.
+        gc_collect()
     assert [id(p) for p in flow.cleanups] == [pgconn_id]
     assert live_auth_requests() == 0
     # The object received in the cleanup is still usable, but closed.
@@ -626,12 +633,12 @@ def test_async_abandoned_gc(oauth_server: FakeOAuthServer, flow: AsyncFlow) -> N
     cycle: list[Any] = [pgconn]
     cycle.append(cycle)
     del pgconn, cycle
-    gc.collect()
+    gc_collect()
     assert len(flow.cleanups) == 1
     assert live_auth_requests() == 0
     assert flow.cleanups[0].status == pq.ConnStatus.BAD
     flow.cleanups.clear()
-    gc.collect()
+    gc_collect()
 
 
 def test_async_abandoned_generator(
@@ -657,7 +664,7 @@ def test_async_request_not_kept(oauth_server: FakeOAuthServer, flow: AsyncFlow) 
     flow.polls.clear()
     del pgconn
     flow.cleanups.clear()
-    gc.collect()
+    gc_collect()
     assert wr() is None
 
 
