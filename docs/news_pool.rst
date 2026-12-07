@@ -7,11 +7,11 @@
 ``psycopg_pool`` release notes
 ==============================
 
-Future releases
+Current release
 ---------------
 
-psycopg_pool 3.3.4 (unreleased)
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+psycopg_pool 3.3.4
+^^^^^^^^^^^^^^^^^^
 
 - Invoke the `!reconnect_failed` callback in `NullConnectionPool`, where it was
   accepted but never called (:ticket:`#1424`).
@@ -37,9 +37,6 @@ psycopg_pool 3.3.4 (unreleased)
   by `~ConnectionPool.resize()`; the pool could stay above `!max_size`
   indefinitely if busy (:ticket:`#1542`).
 
-
-Current release
----------------
 
 psycopg_pool 3.3.3
 ^^^^^^^^^^^^^^^^^^
