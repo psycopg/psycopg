@@ -29,7 +29,7 @@ The Psycopg version documented here has *official and tested* support for:
   - Python 3.7 is supported in Psycopg versions before 3.2
   - Python 3.6 is supported in Psycopg versions before 3.1
 
-- PyPy: from version 3.10 to 3.11
+- PyPy: from version 3.10 to 3.12
 
   - PyPy 3.9 is supported in Psycopg versions before 3.3
   - **Note:** Only the pure Python installation is currently supported.
