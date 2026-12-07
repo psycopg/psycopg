@@ -33,6 +33,9 @@ Psycopg 3.3.10
   on execution, for instance using `!prepare_threshold=0` (:ticket:`#1530`).
 - Don't raise `!DataError` dumping a list containing the same list object
   more than once (:ticket:`#1535`).
+- Fix registering a dumper by class name if a dumper is already registered or
+  was already used for the same class (:ticket:`#1540`).
+- Add support for PyPy 3.12 (:ticket:`#1541`).
 
 
 Psycopg 3.3.9

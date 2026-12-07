@@ -82,6 +82,28 @@ def test_register_dumper_by_class_name(conn):
     assert conn.adapters.get_dumper(MyStr, PyFormat.TEXT) is dumper
 
 
+def test_register_dumper_by_class_name_replaces_class(conn):
+    # The date dumpers are registered by class
+    dumper = make_dumper("x")
+    assert conn.adapters.get_dumper(dt.date, PyFormat.TEXT) is not dumper
+    conn.adapters.register_dumper(
+        f"{dt.date.__module__}.{dt.date.__qualname__}", dumper
+    )
+    assert conn.adapters.get_dumper(dt.date, PyFormat.TEXT) is dumper
+    assert conn.adapters.get_dumper(dt.date, PyFormat.AUTO) is dumper
+    assert psycopg.adapters.get_dumper(dt.date, PyFormat.TEXT) is not dumper
+
+
+def test_register_dumper_by_class_name_after_lookup(conn):
+    name = f"{MyStr.__module__}.{MyStr.__qualname__}"
+    dumper1 = make_dumper("x")
+    conn.adapters.register_dumper(name, dumper1)
+    assert conn.adapters.get_dumper(MyStr, PyFormat.TEXT) is dumper1
+    dumper2 = make_dumper("y")
+    conn.adapters.register_dumper(name, dumper2)
+    assert conn.adapters.get_dumper(MyStr, PyFormat.TEXT) is dumper2
+
+
 @pytest.mark.crdb("skip", reason="global adapters don't affect crdb")
 def test_dump_global_ctx(conn_cls, dsn, global_adapters, pgconn):
     psycopg.adapters.register_dumper(MyStr, make_bin_dumper("gb"))

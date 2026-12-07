@@ -68,6 +68,7 @@ jobs:
           # Test with PyPy.
           - {impl: python, python: "pypy3.10", postgres: "postgres:18"}
           - {impl: python, python: "pypy3.11", postgres: "postgres:17"}
+          - {impl: python, python: "pypy3.12", postgres: "postgres:16"}
 
     env:
       PSYCOPG_IMPL: ${{ matrix.impl }}
