@@ -674,7 +674,7 @@ def _get_intervalstyle(conn: BaseConnection[Any] | None) -> bytes:
     if conn and (ints := conn.pgconn.parameter_status(b"IntervalStyle")):
         return ints
 
-    return b"unknown"
+    return b"postgres"
 
 
 def _get_timestamp_load_error(
