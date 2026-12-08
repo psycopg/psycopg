@@ -17,6 +17,10 @@ it also exposes the `module-level objects`__ required by the specification.
    If you need an asynchronous connection use `AsyncConnection.connect`
    instead.
 
+.. autofunction:: connecting_class
+
+   .. versionadded:: 3.4
+
 .. data:: capabilities
 
     An object that can be used to verify that the client library used by

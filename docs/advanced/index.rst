@@ -19,3 +19,4 @@ usage.
     adapt
     prepare
     pipeline
+    oauth

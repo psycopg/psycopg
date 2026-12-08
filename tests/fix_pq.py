@@ -4,6 +4,7 @@ import os
 import sys
 import ctypes
 from typing import NamedTuple
+from pathlib import Path
 from tempfile import TemporaryFile
 from collections.abc import Iterator
 
@@ -54,7 +55,8 @@ def libpq():
         from psycopg.pq.misc import find_libpq_full_path
 
         # Not available when testing the binary package
-        libname = find_libpq_full_path()
+        if not (libname := _find_bundled_libpq()):
+            libname = find_libpq_full_path()
         assert libname, "libpq libname not found"
         return ctypes.cdll.LoadLibrary(libname)
     except Exception as e:
@@ -62,6 +64,24 @@ def libpq():
             pytest.skip(f"can't load libpq for testing: {e}")
         else:
             raise
+
+
+def _find_bundled_libpq() -> str | None:
+    """Return the path of the libpq bundled with the pq implementation, if any.
+
+    A repaired wheel (as the C one tested on Windows) uses its own copy of the
+    libpq, with its own global state: the one found on the system is a
+    different library, which wouldn't see, for instance, the hooks installed.
+    """
+    pkg = sys.modules[pq.PGconn.__module__.split(".")[0]]
+    if not (fn := getattr(pkg, "__file__", None)):
+        return None
+    pkgdir = Path(fn).parent
+    # The dirs used by auditwheel/delvewheel and by delocate
+    for libdir in (pkgdir.parent / f"{pkgdir.name}.libs", pkgdir / ".dylibs"):
+        for path in sorted(libdir.glob("libpq[-.]*")):
+            return str(path.resolve())
+    return None
 
 
 @pytest.fixture

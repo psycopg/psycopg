@@ -53,17 +53,25 @@ cdef class PGconn:
 
         libpq.PQsetNoticeReceiver(
             ptr, <libpq.PQnoticeReceiver>notice_receiver, <void *>rv)
+        _register_pgconn(rv)
         return rv
 
     def __cinit__(self):
         self._pgconn_ptr = NULL
         self._procpid = getpid()
 
-    def __dealloc__(self):
+    def __del__(self):
         # Close the connection only if it was created in this process,
         # not if this object is being GC'd after fork.
         if self._procpid == getpid():
             self.finish()
+
+    def __dealloc__(self):
+        # Normally already closed by __del__. Here the object can't be
+        # referenced anymore: don't let the callbacks see it.
+        if self._pgconn_ptr is not NULL and self._procpid == getpid():
+            _finish_pgconn(self, self._pgconn_ptr, True)
+            self._pgconn_ptr = NULL
 
     def __repr__(self) -> str:
         cls = f"{self.__class__.__module__}.{self.__class__.__qualname__}"
@@ -72,10 +80,23 @@ cdef class PGconn:
 
     @classmethod
     def connect(cls, const char *conninfo) -> PGconn:
-        cdef libpq.PGconn* pgconn = libpq.PQconnectdb(conninfo)
+        cdef libpq.PGconn* pgconn
+        cdef PGconn rv
+
+        prev_pending = getattr(_blocking, "pending", None)
+        _blocking.pending = pending = [None]
+        try:
+            with nogil:
+                pgconn = libpq.PQconnectdb(conninfo)
+        finally:
+            _blocking.pending = prev_pending
+
         if not pgconn:
             raise MemoryError("couldn't allocate PGconn")
-
+        if pending[0] is not None:
+            rv = pending[0]
+            if rv._pgconn_ptr == pgconn:
+                return rv
         return PGconn._from_ptr(pgconn)
 
     @classmethod
@@ -90,10 +111,15 @@ cdef class PGconn:
         return _call_libpq_int(self, <conn_int_f>libpq.PQconnectPoll)
 
     def finish(self) -> None:
+        cdef libpq.PGconn *pgconn_ptr
         with cython.critical_section(self):
-            if self._pgconn_ptr is not NULL:
-                libpq.PQfinish(self._pgconn_ptr)
-                self._pgconn_ptr = NULL
+            pgconn_ptr = self._pgconn_ptr
+            self._pgconn_ptr = NULL
+        # The pointer is cleared before PQfinish(), which can call back into
+        # Python (e.g. the cleanup of an OAuth request): the object must
+        # already look closed then.
+        if pgconn_ptr is not NULL:
+            _finish_pgconn(self, pgconn_ptr, False)
 
     @property
     def pgconn_ptr(self) -> int | None:
@@ -122,7 +148,8 @@ cdef class PGconn:
         cdef libpq.PGconn *pgconn_ptr
         with cython.critical_section(self):
             if (pgconn_ptr := self._pgconn_ptr) is not NULL:
-                libpq.PQreset(pgconn_ptr)
+                with nogil:
+                    libpq.PQreset(pgconn_ptr)
         if pgconn_ptr is NULL:
             raise e.OperationalError("the connection is closed")
 

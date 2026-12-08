@@ -15,9 +15,11 @@ import os
 import logging
 from collections.abc import Callable
 
-from . import abc
+from . import _auth, abc
 from .misc import ConninfoOption, PGnotify, PGresAttDesc, error_message, version_pretty
-from ._enums import ConnStatus, DiagnosticField, ExecStatus, Format, Ping
+from ._auth import AuthDataRequest, OAuthBearerRequest, OAuthBearerRequestV2
+from ._auth import PromptOAuthDevice, get_auth_data_hook, set_auth_data_hook
+from ._enums import AuthData, ConnStatus, DiagnosticField, ExecStatus, Format, Ping
 from ._enums import PipelineStatus, PollingStatus, Trace, TransactionStatus
 
 logger = logging.getLogger(__name__)
@@ -101,6 +103,7 @@ def import_from_libpq() -> None:
         PGcancel = module.PGcancel
         PGcancelConn = module.PGcancelConn
         __build_version__ = module.__build_version__
+        _auth._install_trampoline = module._install_auth_data_hook
     elif impl:
         raise ImportError(f"requested psycopg implementation '{impl}' unknown")
     else:
@@ -131,4 +134,11 @@ __all__ = (
     "ConninfoOption",
     "version",
     "version_pretty",
+    "AuthData",
+    "AuthDataRequest",
+    "OAuthBearerRequest",
+    "OAuthBearerRequestV2",
+    "PromptOAuthDevice",
+    "get_auth_data_hook",
+    "set_auth_data_hook",
 )

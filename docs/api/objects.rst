@@ -154,6 +154,27 @@ Libpq capabilities information
 
         .. versionadded:: 3.3
 
+    .. method:: has_oauth_hook(check: bool = False) -> bool
+
+        Check if the :ref:`authentication data hooks <pq-auth-data>`, used
+        for :ref:`OAuth authentication <oauth>`, are implemented.
+
+        The feature requires libpq 18.0 or greater.
+
+        .. versionadded:: 3.4
+
+    .. method:: has_oauth_hook_v2(check: bool = False) -> bool
+
+        Check if the libpq makes the newer version of the OAuth token request
+        to the :ref:`authentication data hooks <pq-auth-data>`
+        (`~pq.OAuthBearerRequestV2`), which provides the
+        `~pq.OAuthBearerRequestV2.issuer` and reports the
+        `~pq.OAuthBearerRequestV2.error` set by the hook.
+
+        The feature requires libpq 19.0 or greater.
+
+        .. versionadded:: 3.4
+
     .. automethod:: has_encrypt_password
     .. automethod:: has_hostaddr
     .. automethod:: has_pipeline
