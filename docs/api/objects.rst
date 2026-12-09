@@ -323,6 +323,11 @@ Two-Phase Commit related objects
 
     See :ref:`two-phase-commit` for details.
 
+    .. note::
+
+        This object is unrelated to `psycopg.types.catalog.Xid`, which
+        represents values of the PostgreSQL :sql:`xid` data type.
+
     .. autoattribute:: format_id
 
         Format Identifier of the two-phase transaction.

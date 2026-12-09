@@ -427,6 +427,135 @@ See :ref:`adapt-catalog` for an introduction.
    otherwise.
 
 
+.. autoclass:: Xid
+
+   :param value: The transaction identifier, either as a number or as a
+       string of decimal digits.
+
+   The object represents a value of the PostgreSQL `xid`__ type.
+
+   .. __: https://www.postgresql.org/docs/current/datatype-oid.html
+
+   The object is a `str` whose value is the decimal representation of the
+   identifier. `!int(xid)` returns its numeric value.
+
+   Raise `!ValueError` if a string is not a sequence of decimal digits with
+   no leading zero, and `!OverflowError` if the number is outside the
+   unsigned 32 bits range.
+
+   `!Xid` objects are compared for equality by their numeric value; they can
+   be compared with strings too. Like in PostgreSQL, they cannot be ordered:
+   comparison operators other than ``==`` and ``!=`` raise `!TypeError`.
+
+   An `!Xid` is false if its value is 0 (the invalid transaction identifier),
+   true otherwise.
+
+   .. note::
+
+       This object is unrelated to `psycopg.Xid`, which identifies a
+       transaction in the :ref:`two-phase commit protocol <two-phase-commit>`.
+
+.. autoclass:: Xid8
+
+   :param value: The transaction identifier, either as a number or as a
+       string of decimal digits.
+
+   The object represents a value of the PostgreSQL `xid8`__ type.
+
+   .. __: https://www.postgresql.org/docs/current/datatype-oid.html
+
+   The object behaves like `Xid`, but the number must be in the unsigned 64
+   bits range. Furthermore `!Xid8` objects can be ordered, and they are
+   ordered by their numeric value. They can be compared with strings too, as
+   long as they are valid identifiers, otherwise the comparison raises
+   `!ValueError`.
+
+   .. autoattribute:: epoch
+   .. autoattribute:: xid
+
+.. autoclass:: Cid
+
+   :param value: The command identifier, either as a number or as a string of
+       decimal digits.
+
+   The object represents a value of the PostgreSQL `cid`__ type.
+
+   .. __: https://www.postgresql.org/docs/current/datatype-oid.html
+
+   The object behaves like `Xid`: the number must be in the unsigned 32 bits
+   range and the objects can be compared for equality but not ordered.
+
+.. autoclass:: Tid
+
+   :param value: The tuple identifier as a string in the PostgreSQL format
+       (``"(42,7)"``), or the block number.
+   :param offset: The position in the block, if `!value` is a block number.
+
+   The object represents a value of the PostgreSQL `tid`__ type.
+
+   .. __: https://www.postgresql.org/docs/current/datatype-oid.html
+
+   The object is a `str` whose value is the identifier in the PostgreSQL
+   representation.
+
+   Raise `!ValueError` if a string is not a valid tuple identifier and
+   `!OverflowError` if the block number is outside the unsigned 32 bits range
+   or the offset is outside the unsigned 16 bits range.
+
+   Unlike strings, `!Tid` objects are compared by block number and offset.
+   They can be compared with strings too, as long as they are valid
+   identifiers, otherwise ordering them raises `!ValueError`.
+
+   .. autoattribute:: block
+   .. autoattribute:: offset
+
+.. autofunction:: register_catalog_vectors
+
+.. autoclass:: Int2Vector
+
+   :param values: The numbers in the vector.
+
+   The object represents a value of the PostgreSQL :sql:`int2vector` type,
+   used in the system catalogs, for instance in `pg_index`__.
+
+   .. __: https://www.postgresql.org/docs/current/catalog-pg-index.html
+
+   The object is a `tuple` of `!int`. Raise `!OverflowError` if any item is
+   outside the signed 16 bits range.
+
+   Like in PostgreSQL, the objects can be compared for equality but cannot be
+   ordered: comparison operators other than ``==`` and ``!=`` raise
+   `!TypeError`.
+
+   The object is only used to load :sql:`int2vector` values, and can only be
+   dumped, after calling `register_catalog_vectors()`.
+
+.. autoclass:: OidVector
+
+   :param values: The numbers in the vector.
+
+   The object represents a value of the PostgreSQL :sql:`oidvector` type,
+   used in the system catalogs, for instance in `pg_index`__.
+
+   .. __: https://www.postgresql.org/docs/current/catalog-pg-index.html
+
+   The object is a `tuple` of `!int`. Raise `!OverflowError` if any item is
+   outside the unsigned 32 bits range.
+
+   The objects are ordered the same way PostgreSQL does, which is different
+   from the tuples ordering: shorter vectors sort before longer ones.
+
+   The object is only used to load :sql:`oidvector` values, and can only be
+   dumped, after calling `register_catalog_vectors()`.
+
+   .. note::
+
+       The vector objects are dumped in text format by default (when the
+       ``%s`` placeholder is used), because the server doesn't accept empty
+       vectors in binary format: dumping one using the ``%b`` placeholder
+       raises `~psycopg.DataError`.
+
+
 .. _hstore-api:
 
 Hstore adapters

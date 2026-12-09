@@ -237,6 +237,8 @@ class Faker:
                     continue
             if issubclass(cls, Multirange) and self.conn.info.server_version < 140000:
                 continue
+            if cls.__name__ == "Xid8" and self.conn.info.server_version < 130000:
+                continue
 
             rv.add(cls)
 
@@ -325,6 +327,11 @@ class Faker:
     def make_bytes(self, spec):
         length = randrange(self.str_max_length)
         return spec(bytes([randrange(256) for i in range(length)]))
+
+    def make_Cid(self, spec):
+        from psycopg.types.catalog import Cid
+
+        return Cid(randrange(0, 2**32))
 
     def make_date(self, spec):
         day = randrange(1, dt.date.max.toordinal())
@@ -849,8 +856,23 @@ class Faker:
                 m = self.get_matcher(s)
                 m(s, g, w)
 
+    def make_Tid(self, spec):
+        from psycopg.types.catalog import Tid
+
+        return Tid(randrange(0, 2**32), randrange(0, 2**16))
+
     def make_UUID(self, spec):
         return UUID(bytes=bytes([randrange(256) for i in range(16)]))
+
+    def make_Xid(self, spec):
+        from psycopg.types.catalog import Xid
+
+        return Xid(randrange(0, 2**32))
+
+    def make_Xid8(self, spec):
+        from psycopg.types.catalog import Xid8
+
+        return Xid8(randrange(0, 2**64))
 
     def _make_json(self, container_chance=0.66):
         rec_types = [list, dict]

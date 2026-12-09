@@ -41,6 +41,7 @@ def register_crdb_adapters(context: AdaptContext) -> None:
 
     # String must come after enum and none to map text oid -> string dumper
     _register_crdb_none_adapters(context)
+    _register_crdb_catalog_adapters(context)
     _register_crdb_enum_adapters(context)
     _register_crdb_string_adapters(context)
     _register_crdb_json_adapters(context)
@@ -54,11 +55,9 @@ def register_crdb_adapters(context: AdaptContext) -> None:
 def _register_postgres_adapters(context: AdaptContext) -> None:
     # Same adapters used by PostgreSQL, or a good starting point for customization
 
-    from ..types import array, bool, catalog, composite, datetime, numeric, numpy
-    from ..types import string, uuid
+    from ..types import array, bool, composite, datetime, numeric, numpy, string, uuid
 
     array.register_default_adapters(context)
-    catalog.register_default_adapters(context)
     composite.register_default_adapters(context)
     datetime.register_default_adapters(context)
     string.register_default_adapters(context)
@@ -81,6 +80,18 @@ def _register_crdb_string_adapters(context: AdaptContext) -> None:
     # Unlike PostgreSQL, CRDB seems able to cast text to most types.
     context.adapters.register_dumper(str, string.StrDumper)
     context.adapters.register_dumper(str, string.StrBinaryDumper)
+
+
+def _register_crdb_catalog_adapters(context: AdaptContext) -> None:
+    from ..types import catalog
+
+    adapters = context.adapters
+
+    # CRDB knows pg_lsn but not the other catalog types (xid, cid, tid...)
+    adapters.register_loader("pg_lsn", catalog.LsnLoader)
+    adapters.register_loader("pg_lsn", catalog.LsnBinaryLoader)
+    adapters.register_dumper(catalog.Lsn, catalog.LsnDumper)
+    adapters.register_dumper(catalog.Lsn, catalog.LsnBinaryDumper)
 
 
 def _register_crdb_enum_adapters(context: AdaptContext) -> None:

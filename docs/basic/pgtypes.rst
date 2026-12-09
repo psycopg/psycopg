@@ -229,6 +229,13 @@ administration functions. Psycopg provides the wrappers in the
 `psycopg.types.catalog` module to work with them. See :ref:`catalog-api` for
 the details of the objects.
 
+.. note::
+
+    Values of type :sql:`oid` are not handled by this module: they are loaded
+    as Python `!int`. If you need to pass an `!int` to PostgreSQL as an
+    :sql:`oid` you can use the `~psycopg.types.numeric.Oid` wrapper (see
+    :ref:`numeric-wrappers`).
+
 
 .. index::
     pair: pg_lsn; Data types
@@ -267,6 +274,129 @@ adding or subtracting a number of bytes results in a new `!Lsn`.
     33075550280
     >>> lsn + 16
     Lsn('16/B374D858')
+
+
+.. index::
+    pair: xid; Data types
+    pair: xid8; Data types
+    pair: cid; Data types
+
+.. _adapt-xid:
+
+Transaction and command identifiers
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+PostgreSQL `transaction and command identifiers`__ (the types :sql:`xid`,
+:sql:`xid8`, :sql:`cid`), which you can find for instance in the `system
+columns`__ of the tables, are converted to `~psycopg.types.catalog.Xid`,
+`~psycopg.types.catalog.Xid8`, `~psycopg.types.catalog.Cid` objects and back.
+
+.. __: https://www.postgresql.org/docs/current/datatype-oid.html
+.. __: https://www.postgresql.org/docs/current/ddl-system-columns.html
+
+.. code:: python
+
+    >>> conn.execute("select xmin, cmin from mytable").fetchone()
+    (Xid('13885464'), Cid('1'))
+
+    >>> conn.execute("select pg_current_xact_id()").fetchone()[0]
+    Xid8('4308852760')
+
+These objects are `str` subclasses, so the code that used to receive these
+values as strings will keep working. `!int(obj)` returns their numeric value.
+
+They only support the same operations available in PostgreSQL: they can all
+be compared for equality, but only `!Xid8` can be ordered, and it is ordered
+numerically. Trying to order `!Xid` or `!Cid` raises `!TypeError`: the 32 bits
+transaction counter wraps around, so a larger :sql:`xid` is not necessarily a
+more recent one.
+
+.. code:: python
+
+    >>> from psycopg.types.catalog import Xid, Xid8
+    >>> xid8 = Xid8(4308852760)
+    >>> xid8.epoch, xid8.xid
+    (1, Xid('13885464'))
+    >>> xid8 > "999"    # as a string, it would be lesser
+    True
+    >>> Xid(10) < Xid(20)
+    Traceback (most recent call last):
+    ...
+    TypeError: Xid objects cannot be ordered
+
+.. note::
+
+    `psycopg.types.catalog.Xid` is not related to `psycopg.Xid`, which
+    identifies a transaction in the :ref:`two-phase commit protocol
+    <two-phase-commit>`.
+
+
+.. index::
+    pair: tid; Data types
+
+.. _adapt-tid:
+
+Tuple identifiers
+^^^^^^^^^^^^^^^^^
+
+PostgreSQL `tuple identifiers`__ (the type :sql:`tid`), such as the `ctid`__
+system column, are converted to `~psycopg.types.catalog.Tid` objects and back.
+
+.. __: https://www.postgresql.org/docs/current/datatype-oid.html
+.. __: https://www.postgresql.org/docs/current/ddl-system-columns.html#DDL-SYSTEM-COLUMNS-CTID
+
+.. code:: python
+
+    >>> tid = conn.execute("select ctid from mytable").fetchone()[0]
+    >>> tid
+    Tid('(0,1)')
+    >>> tid.block, tid.offset
+    (0, 1)
+
+    >>> from psycopg.types.catalog import Tid
+    >>> conn.execute("select * from mytable where ctid = %s", [Tid(0, 1)])
+
+`!Tid` is a `str` subclass too. Unlike strings, `!Tid` objects are ordered by
+their position in the table.
+
+.. code:: python
+
+    >>> Tid(10, 1) > Tid(9, 1)      # as strings, it would be lesser
+    True
+
+
+.. index::
+    pair: int2vector; Data types
+    pair: oidvector; Data types
+
+.. _adapt-catalog-vectors:
+
+Catalog vectors
+^^^^^^^^^^^^^^^
+
+PostgreSQL :sql:`int2vector` and :sql:`oidvector` values, which are only
+used in the system catalogs (for instance in `pg_index`__), are returned as
+strings by default. This is not very practical, but it is the way these types
+have always been loaded.
+
+.. __: https://www.postgresql.org/docs/current/catalog-pg-index.html
+
+If you prefer to receive them as sequences of numbers, you can call
+`~psycopg.types.catalog.register_catalog_vectors()` on the context where you
+want to change the behaviour (or globally). The values will then be converted
+to `~psycopg.types.catalog.Int2Vector` and `~psycopg.types.catalog.OidVector`
+objects, which are `tuple` subclasses, and back.
+
+.. code:: python
+
+    >>> query = "select indkey, indclass from pg_index where indexrelid = %s::regclass"
+    >>> conn.execute(query, ["pg_class_relname_nsp_index"]).fetchone()
+    ('2 3', '10028 1981')
+
+    >>> from psycopg.types.catalog import register_catalog_vectors
+    >>> register_catalog_vectors(conn)
+    >>> conn.execute(query, ["pg_class_relname_nsp_index"]).fetchone()
+    (Int2Vector((2, 3)), OidVector((10028, 1981)))
 
 
 .. index::

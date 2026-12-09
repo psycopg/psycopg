@@ -116,6 +116,7 @@ _crdb_reasons = {
     "stored procedure": 1751,
     "to_regtype": None,
     "pg_current_wal_lsn": None,
+    "catalog types": None,
 }
 
 _crdb_reason_version = {
