@@ -658,6 +658,11 @@ class BaseCursor(Generic[ConnectionType, Row]):
 
     def _close(self) -> None:
         """Non-blocking part of closing. Common to sync/async."""
+        if hasattr(self, "_tx"):
+            self._tx.set_pgresult(None)
+            # Registering a loader can leave the query with the old transformer.
+            if self._query is not None and self._query._tx is not self._tx:
+                self._query._tx.set_pgresult(None)
         # Don't reset the query because it may be useful to investigate after
         # an error.
         self._reset(reset_query=False)

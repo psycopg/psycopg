@@ -37,6 +37,7 @@ Psycopg 3.4.0 (unreleased)
   `pq.AuthData`, `pq.get_auth_data_hook()`, `Capabilities.has_oauth_hook()`,
   `Capabilities.has_oauth_hook_v2()`.
 - Drop support for Python 3.10 (:ticket:`#1546`).
+- Release the last query result when a cursor is closed (:ticket:`#1547`).
 
 
 Current release

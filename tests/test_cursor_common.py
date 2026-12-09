@@ -5,6 +5,7 @@
 Tests common to psycopg.Cursor and its subclasses.
 """
 
+import sys
 import weakref
 import datetime as dt
 from typing import Any
@@ -70,6 +71,23 @@ def test_close(conn):
 
     cur.close()
     assert cur.closed
+
+
+@pytest.mark.parametrize("change_loader", [False, True])
+def test_close_releases_result(conn, change_loader, gc):
+    cur = conn.execute("select 'hello'::text")
+    result = cur.pgresult
+    if change_loader:
+        cur.adapters.register_loader("text", make_loader("!"))
+
+    cur.close()
+    assert result.ntuples == 1
+
+    # Destroying the closed cursor shouldn't release any more result references.
+    refs = sys.getrefcount(result)
+    del cur
+    gc.collect()
+    assert sys.getrefcount(result) == refs
 
 
 def test_cursor_close_fetchone(conn):

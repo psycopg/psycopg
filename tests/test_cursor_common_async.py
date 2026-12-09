@@ -2,6 +2,7 @@
 Tests common to psycopg.AsyncCursor and its subclasses.
 """
 
+import sys
 import weakref
 import datetime as dt
 from typing import Any
@@ -68,6 +69,23 @@ async def test_close(aconn):
 
     await cur.close()
     assert cur.closed
+
+
+@pytest.mark.parametrize("change_loader", [False, True])
+async def test_close_releases_result(aconn, change_loader, gc):
+    cur = await aconn.execute("select 'hello'::text")
+    result = cur.pgresult
+    if change_loader:
+        cur.adapters.register_loader("text", make_loader("!"))
+
+    await cur.close()
+    assert result.ntuples == 1
+
+    # Destroying the closed cursor shouldn't release any more result references.
+    refs = sys.getrefcount(result)
+    del cur
+    gc.collect()
+    assert sys.getrefcount(result) == refs
 
 
 async def test_cursor_close_fetchone(aconn):
