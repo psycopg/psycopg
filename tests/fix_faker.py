@@ -224,6 +224,7 @@ class Faker:
 
     def get_supported_types(self) -> set[type]:
         dumpers = self.conn.adapters._dumpers[self.format]
+        info = self.conn.info
         rv = set()
         for cls in dumpers.keys():
             if isinstance(cls, str):
@@ -235,9 +236,13 @@ class Faker:
                     cls = deep_import(cls)
                 except ImportError:
                     continue
-            if issubclass(cls, Multirange) and self.conn.info.server_version < 140000:
+            if issubclass(cls, Multirange) and info.server_version < 140000:
                 continue
-            if cls.__name__ == "Xid8" and self.conn.info.server_version < 130000:
+            if cls.__name__ == "Xid8" and info.server_version < 130000:
+                continue
+            if cls.__name__ == "Oid8" and (
+                info.vendor != "PostgreSQL" or info.server_version < 190000
+            ):
                 continue
 
             rv.add(cls)
@@ -667,6 +672,9 @@ class Faker:
 
     def make_Oid(self, spec):
         return spec(randrange(1 << 32))
+
+    def make_Oid8(self, spec):
+        return spec(randrange(1 << 64))
 
     def schema_Range(self, cls):
         subtypes = [
