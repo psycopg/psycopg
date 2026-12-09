@@ -1036,7 +1036,7 @@ async def test_interrupt_unresponsive_server(aconn_cls, proxy, caplog):
             if True:  # ASYNC
                 import asyncio
 
-                with pytest.raises(asyncio.TimeoutError):
+                with pytest.raises(TimeoutError):
                     await asyncio.wait_for(aconn.execute("select 1"), 0.5)
             else:
                 import signal
@@ -1117,7 +1117,7 @@ async def test_interrupt_cancel_error(aconn, monkeypatch, caplog):
     if True:  # ASYNC
         import asyncio
 
-        with pytest.raises(asyncio.TimeoutError):
+        with pytest.raises(TimeoutError):
             await asyncio.wait_for(aconn.execute("select pg_sleep(10)"), 0.5)
     else:
         import signal

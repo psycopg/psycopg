@@ -7,7 +7,8 @@ compatibility functions for different Python versions
 from __future__ import annotations
 
 import sys
-from typing import Any, Iterator, Self
+from typing import Any, Self
+from collections.abc import Iterator
 
 if sys.version_info >= (3, 12):
     from typing import TypeAliasType

@@ -76,7 +76,7 @@ async def agather(*tasks: asyncio.Task[Any], timeout: float | None = None) -> No
             await asyncio.wait_for(asyncio.shield(wait), timeout=timeout)
         else:
             await wait
-    except asyncio.TimeoutError:
+    except TimeoutError:
         pass
     else:
         return

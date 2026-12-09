@@ -15,9 +15,9 @@ import queue
 import asyncio
 import logging
 import threading
-from typing import Any, Awaitable, ParamSpec, TypeAlias, overload
+from typing import Any, ParamSpec, TypeAlias, overload
 from inspect import isawaitable
-from collections.abc import Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine
 
 from ._stats import LockedStats, LocklessStats
 from ._compat import TypeVar
@@ -79,7 +79,7 @@ class AEvent(asyncio.Event):
         try:
             await asyncio.wait_for(self.wait(), timeout)
             return True
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return False
 
 
@@ -94,7 +94,7 @@ class ACondition(asyncio.Condition):
         try:
             await asyncio.wait_for(self.wait(), timeout)
             return True
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return False
 
 
@@ -138,7 +138,7 @@ async def agather(
             await asyncio.wait_for(asyncio.shield(wait), timeout=timeout)
         else:
             await wait
-    except asyncio.TimeoutError:
+    except TimeoutError:
         pass
     else:
         return

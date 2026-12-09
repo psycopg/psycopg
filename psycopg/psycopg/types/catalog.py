@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import re
 import struct
-from typing import TYPE_CHECKING, Callable, ClassVar, Iterable, Self, cast, overload
+from typing import TYPE_CHECKING, ClassVar, Self, cast, overload
+from collections.abc import Callable, Iterable
 
 from .. import _oids
 from .. import errors as e
