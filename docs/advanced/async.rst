@@ -488,7 +488,7 @@ something similar using `~asyncio.loop.add_reader`:
     while True:
         try:
             await asyncio.wait_for(ev.wait(), 60.0)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             continue  # No FD activity detected in one minute
 
         # Activity detected. Is the connection still ok?

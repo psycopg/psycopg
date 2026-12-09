@@ -97,7 +97,7 @@ class AEvent(asyncio.Event):
     async def wait_timeout(self, timeout):
         try:
             return await asyncio.wait_for(self.wait(), timeout)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return False
 
 

@@ -846,7 +846,7 @@ async def test_wait_for_getconn(pool_cls, dsn):
         await p.wait()
 
         t0 = time()
-        with pytest.raises(asyncio.TimeoutError):
+        with pytest.raises(TimeoutError):
             await asyncio.wait_for(p.getconn(), timeout=0.2)
         assert time() - t0 < 0.4
 

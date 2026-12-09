@@ -12,15 +12,6 @@ from collections.abc import Callable
 
 import pytest
 
-if sys.version_info >= (3, 11):
-    import typing
-
-    assert_type = typing.assert_type
-else:
-    import typing_extensions
-
-    assert_type = typing_extensions.assert_type
-
 eur = "\u20ac"
 
 

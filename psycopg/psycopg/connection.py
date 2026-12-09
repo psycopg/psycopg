@@ -13,7 +13,7 @@ import logging
 import warnings
 from time import monotonic
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, cast, overload
+from typing import TYPE_CHECKING, Any, Self, cast, overload
 from contextlib import contextmanager
 from collections.abc import Generator, Iterator
 
@@ -27,7 +27,7 @@ from .rows import Row, RowFactory, args_row, tuple_row
 from .adapt import AdaptersMap
 from ._enums import IsolationLevel
 from .cursor import Cursor
-from ._compat import Self, Template
+from ._compat import Template
 from ._acompat import Lock
 from .conninfo import conninfo_attempts, conninfo_to_dict, make_conninfo
 from .conninfo import timeout_from_conninfo

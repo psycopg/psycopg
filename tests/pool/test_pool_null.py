@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import logging
 from time import time
-from typing import Any
+from typing import Any, assert_type
 
 import pytest
 from packaging.version import parse as ver  # noqa: F401  # used in skipif
@@ -15,7 +15,7 @@ from psycopg.pq import TransactionStatus
 from psycopg.rows import Row, TupleRow, class_row
 
 from .. import acompat
-from ..utils import assert_type, set_autocommit
+from ..utils import set_autocommit
 from ..acompat import gather, sleep, spawn
 from .test_pool_common import delay_connection, ensure_waiting
 

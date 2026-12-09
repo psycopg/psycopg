@@ -10,7 +10,7 @@ Psycopg Cursor object.
 from __future__ import annotations
 
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, overload
+from typing import TYPE_CHECKING, Any, Self, overload
 from contextlib import contextmanager
 from collections.abc import Iterable, Iterator
 
@@ -19,7 +19,7 @@ from . import pq
 from .abc import Params, Query, QueryNoTemplate
 from .copy import Copy, Writer
 from .rows import Row, RowFactory, RowMaker
-from ._compat import Self, Template
+from ._compat import Template
 from ._pipeline import Pipeline
 from ._cursor_base import BaseCursor
 

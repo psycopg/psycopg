@@ -6,12 +6,12 @@ Protocol objects representing different implementations of the same classes.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol, TypeAlias, Union
+from typing import TYPE_CHECKING, Any, LiteralString, Protocol, TypeAlias, Union
 from collections.abc import Callable, Generator, Mapping, Sequence
 
 from . import pq
 from ._enums import PyFormat as PyFormat
-from ._compat import LiteralString, Template, TypeAliasType, TypeVar
+from ._compat import Template, TypeAliasType, TypeVar
 
 if TYPE_CHECKING:
     from . import sql

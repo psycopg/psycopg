@@ -10,15 +10,14 @@ when generating the sync version.
 
 from __future__ import annotations
 
-import sys
 import time
 import queue
 import asyncio
 import logging
 import threading
-from typing import Any, Awaitable, ParamSpec, TypeAlias, overload
+from typing import Any, ParamSpec, TypeAlias, overload
 from inspect import isawaitable
-from collections.abc import Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine
 
 from ._stats import LockedStats, LocklessStats
 from ._compat import TypeVar
@@ -80,7 +79,7 @@ class AEvent(asyncio.Event):
         try:
             await asyncio.wait_for(self.wait(), timeout)
             return True
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return False
 
 
@@ -95,7 +94,7 @@ class ACondition(asyncio.Condition):
         try:
             await asyncio.wait_for(self.wait(), timeout)
             return True
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return False
 
 
@@ -127,18 +126,6 @@ def spawn(
     return t
 
 
-def current_task_cancelling() -> bool:
-    """
-    Return `!True` if the current task was requested to cancel.
-
-    The information is not available before Python 3.11: return `!False` there.
-    """
-    if sys.version_info >= (3, 11):
-        return bool((t := asyncio.current_task()) and t.cancelling())
-    else:
-        return False
-
-
 async def agather(
     *tasks: asyncio.Task[Any], timeout: float | None = None, timeout_hint: str = ""
 ) -> None:
@@ -151,7 +138,7 @@ async def agather(
             await asyncio.wait_for(asyncio.shield(wait), timeout=timeout)
         else:
             await wait
-    except asyncio.TimeoutError:
+    except TimeoutError:
         pass
     else:
         return

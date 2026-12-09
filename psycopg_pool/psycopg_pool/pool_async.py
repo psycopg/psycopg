@@ -11,7 +11,7 @@ import warnings
 from abc import ABC, abstractmethod
 from time import monotonic
 from types import TracebackType
-from typing import Any, Generic, cast
+from typing import Any, Generic, Self, cast
 from weakref import ref
 from contextlib import asynccontextmanager, suppress
 from collections import deque
@@ -25,15 +25,13 @@ from .abc import ACT, AsyncConnectFailedCB, AsyncConnectionCB, AsyncConninfoPara
 from .abc import AsyncKwargsParam
 from .base import AttemptWithBackoff, BasePool
 from .errors import PoolClosed, PoolTimeout, TooManyRequests
-from ._compat import PSYCOPG_VERSION, AsyncPoolConnection, Self
+from ._compat import PSYCOPG_VERSION, AsyncPoolConnection
 from ._acompat import ACondition, AEvent, ALock, AQueue, AStats, AWorker, agather
 from ._acompat import asleep, aspawn, current_task_name, ensure_async
 from .sched_async import AsyncScheduler
 
 if True:  # ASYNC
     import asyncio
-
-    from ._acompat import current_task_cancelling
 
     # The exceptions that we need to capture in order to keep the pool
     # consistent and avoid losing connections on errors in callers code.
@@ -713,7 +711,7 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
                 # handled the cancellation as a failure of its operation:
                 # otherwise the worker would go back to wait for more work
                 # and asyncio.run() would wait for it forever (#1502).
-                if current_task_cancelling():
+                if (t := asyncio.current_task()) and t.cancelling():
                     raise asyncio.CancelledError
 
     async def _connect(self, timeout: float | None = None) -> ACT:

@@ -23,18 +23,6 @@ def pytest_configure(config):
 
 NO_COUNT_TYPES: tuple[type, ...] = ()
 
-if sys.version_info[:2] == (3, 10):
-    # On my laptop there are occasional creations of a single one of these objects
-    # with empty content, which might be some Decimal caching.
-    # Keeping the guard as strict as possible, to be extended if other types
-    # or versions are necessary.
-    try:
-        from _contextvars import Context
-    except ImportError:
-        pass
-    else:
-        NO_COUNT_TYPES += (Context,)
-
 
 class GCFixture:
     __slots__ = ()

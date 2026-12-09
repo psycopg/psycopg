@@ -29,7 +29,7 @@ def test_concurrent_connection_insert(conn):
         cur.execute("select id from testctx")
         data = set(cur)
 
-    assert data == set((i,) for i in range(100))
+    assert data == {(i,) for i in range(100)}
 
 
 @pytest.mark.slow

@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import weakref
 from time import time
-from typing import Any
+from typing import Any, assert_type
 from collections import Counter
 
 import pytest
@@ -13,7 +13,7 @@ from psycopg.pq import TransactionStatus
 from psycopg.rows import Row, TupleRow, class_row
 
 from .. import acompat
-from ..utils import assert_type, set_autocommit, skip_free_threaded
+from ..utils import set_autocommit, skip_free_threaded
 from ..acompat import AEvent, asleep, gather, skip_sync, spawn
 from .test_pool_common_async import delay_connection
 
@@ -1447,7 +1447,6 @@ async def test_get_config_raise_exception(dsn, caplog):
 
 
 @skip_sync
-@pytest.mark.skipif("sys.version_info < (3, 11)", reason="no Task.cancelling()")
 @pytest.mark.parametrize("where", ["connect", "reset"])
 async def test_worker_cancelled(dsn, proxy, where):
     # A cancelled worker must terminate, even if busy in an operation whose

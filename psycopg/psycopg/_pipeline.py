@@ -11,10 +11,9 @@ from __future__ import annotations
 
 import logging
 from types import TracebackType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 
 from . import errors as e
-from ._compat import Self
 from ._pipeline_base import BasePipeline
 
 if TYPE_CHECKING:

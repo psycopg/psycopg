@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import re
 import struct
-from typing import TYPE_CHECKING, Callable, ClassVar, Iterable, cast, overload
+from typing import TYPE_CHECKING, ClassVar, Self, cast, overload
+from collections.abc import Callable, Iterable
 
 from .. import _oids
 from .. import errors as e
@@ -16,7 +17,6 @@ from .. import postgres
 from ..pq import Format
 from ..abc import AdaptContext, Buffer
 from ..adapt import Dumper, Loader
-from .._compat import Self
 from .._struct import pack_uint4, pack_uint8, unpack_uint4, unpack_uint8
 from .._cmodule import _psycopg
 

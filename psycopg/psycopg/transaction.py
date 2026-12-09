@@ -9,13 +9,12 @@ from __future__ import annotations
 import logging
 from enum import Enum
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, Generic
+from typing import TYPE_CHECKING, Any, Generic, Self
 from collections.abc import Iterator
 
 from . import errors as e
 from . import pq, sql
 from .abc import ConnectionType, PQGen
-from ._compat import Self
 from .pq.misc import connection_summary
 
 if TYPE_CHECKING:

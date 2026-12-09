@@ -31,7 +31,6 @@ sphinx-autobuild == 2025.8.25
 # Build tools
 wheel == 0.38.1
 Cython == 3.1.1
-tomli == 2.0.1
 
 # Undeclared extras to "unblock" extra features
 #
@@ -41,6 +40,6 @@ tomli == 2.0.1
 # When the minimum supported Python version is increased, these dependencies
 # might need to be updated.
 #
-# Grep help: the current minimum supported version is Python 3.10.
-shapely == 1.8.0
-numpy == 1.22.0
+# Grep help: the current minimum supported version is Python 3.11.
+shapely == 1.8.5
+numpy == 1.23.2
