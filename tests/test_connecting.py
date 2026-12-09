@@ -27,39 +27,45 @@ def test_not_connecting(pgconn):
     assert psycopg.connecting_class(pgconn) is None
 
 
-def test_register(pgconn):
-    token = _connecting._register(pgconn, psycopg.AsyncConnection)
-    assert psycopg.connecting_class(pgconn) is psycopg.AsyncConnection
-    _connecting._unregister(token)
+def test_connecting(pgconn):
+    with _connecting.connecting(pgconn, psycopg.AsyncConnection):
+        assert psycopg.connecting_class(pgconn) is psycopg.AsyncConnection
     assert psycopg.connecting_class(pgconn) is None
     assert not _connecting._connecting
 
 
-def test_register_none(pgconn):
-    assert _connecting._register(pgconn, None) is None
+def test_connecting_error(pgconn):
+    with pytest.raises(ZeroDivisionError):
+        with _connecting.connecting(pgconn, psycopg.Connection):
+            1 / 0
     assert psycopg.connecting_class(pgconn) is None
-    _connecting._unregister(None)
+    assert not _connecting._connecting
 
 
-def test_register_debug(pgconn):
+def test_connecting_debug(pgconn):
     # The hook receives the real PGconn, not the debug wrapper.
     from psycopg.pq._debug import PGconnDebug
 
-    token = _connecting._register(PGconnDebug(pgconn), psycopg.Connection)
-    assert psycopg.connecting_class(pgconn) is psycopg.Connection
-    _connecting._unregister(token)
+    with _connecting.connecting(PGconnDebug(pgconn), psycopg.Connection):
+        assert psycopg.connecting_class(pgconn) is psycopg.Connection
     assert psycopg.connecting_class(pgconn) is None
 
 
 def test_address_reused(pgconn):
     # An attempt unregistering late doesn't remove the entry of a new
     # connection with the same address.
-    token1 = _connecting._register(pgconn, psycopg.Connection)
-    token2 = _connecting._register(pgconn, psycopg.AsyncConnection)
-    _connecting._unregister(token1)
-    assert psycopg.connecting_class(pgconn) is psycopg.AsyncConnection
-    _connecting._unregister(token2)
+    late = _connecting.connecting(pgconn, psycopg.Connection)
+    late.__enter__()
+    with _connecting.connecting(pgconn, psycopg.AsyncConnection):
+        late.__exit__(None, None, None)
+        assert psycopg.connecting_class(pgconn) is psycopg.AsyncConnection
     assert psycopg.connecting_class(pgconn) is None
+
+
+def test_connecting_finished(pgconn):
+    pgconn.finish()
+    with _connecting.connecting(pgconn, psycopg.Connection):
+        assert not _connecting._connecting
 
 
 def test_finished(pgconn):

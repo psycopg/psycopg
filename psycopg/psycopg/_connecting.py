@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import threading
 from typing import TYPE_CHECKING, Any
+from contextlib import contextmanager
+from collections.abc import Iterator
 
 if TYPE_CHECKING:
     from .pq.abc import PGconn
@@ -47,20 +49,19 @@ def connecting_class(pgconn: PGconn) -> type[Any] | None:
     return entry[0] if entry is not None else None
 
 
-def _register(pgconn: PGconn, cls: type | None) -> list[Any] | None:
-    """Record `!cls` as making `!pgconn`; return the token to unregister it."""
-    if cls is None or (ptr := pgconn.pgconn_ptr) is None:
-        return None
+@contextmanager
+def connecting(pgconn: PGconn, cls: type) -> Iterator[None]:
+    """Record `!cls` as making `!pgconn` for the duration of the block."""
+    if (ptr := pgconn.pgconn_ptr) is None:
+        yield
+        return
+
     token = [cls, ptr]
     with _connecting_lock:
         _connecting[ptr] = token
-    return token
-
-
-def _unregister(token: list[Any] | None) -> None:
-    """Remove the entry added by `_register()`, if still there."""
-    if token is None:
-        return
-    with _connecting_lock:
-        if _connecting.get(ptr := token[1]) is token:
-            del _connecting[ptr]
+    try:
+        yield
+    finally:
+        with _connecting_lock:
+            if _connecting.get(ptr) is token:
+                del _connecting[ptr]

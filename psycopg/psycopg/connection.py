@@ -160,16 +160,13 @@ class Connection(BaseConnection[Row]):
         """Connect to a single host and return a new instance."""
         pgconn = generators.connect_start(conninfo)
         # Before the libpq can call the authentication data hook.
-        token = _connecting._register(pgconn, cls)
-        try:
+        with _connecting.connecting(pgconn, cls):
             waiting.wait_connect(
                 pgconn,
                 interval=_WAIT_INTERVAL,
                 timeout=timeout,
                 encoding=conninfo_encoding(conninfo),
             )
-        finally:
-            _connecting._unregister(token)
         return cls(pgconn)
 
     def __enter__(self) -> Self:
