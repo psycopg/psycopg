@@ -18,6 +18,8 @@ Psycopg 3.4.0 (unreleased)
 - Add support for :ref:`OAuth authentication <oauth>`: the
   `pq.set_auth_data_hook()` function allows a program to provide OAuth tokens
   and to display the device authorization prompt (:ticket:`#1162`).
+- Add `~psycopg.types.datetime.register_infinity_adapters()` to map between
+  Python min/max dates and PostgreSQL infinity (:ticket:`#1368`).
 - Add `~types.catalog.Lsn`, `~types.catalog.Xid`, `~types.catalog.Xid8`,
   `~types.catalog.Cid`, `~types.catalog.Tid` objects for :ref:`catalog types
   adaptation <adapt-catalog>`. Values of type :sql:`pg_lsn`, :sql:`xid`,

@@ -956,32 +956,19 @@ class InfinityTimestamptzBinaryLoader(TimestamptzBinaryLoader):
 
 
 def register_infinity_adapters(context: AdaptContext | None = None) -> None:
-    """
-    Map Python's `datetime.date.min`, `datetime.date.max`,
-    `datetime.datetime.min`, and `datetime.datetime.max` to PostgreSQL
-    infinities.
+    r"""
+    Map Python's `!date` and `!datetime` extremes to PostgreSQL infinities.
 
-    Register adapters converting :sql:`infinity` and :sql:`-infinity` dates
-    and timestamps to `datetime.date.max`, `datetime.date.min`,
-    `datetime.datetime.max`, and `datetime.datetime.min`, and back. Timestamps
-    with timezone load as UTC datetimes, as an infinite timestamp has no
-    timezone.
+    Register adapters converting PostgreSQL :sql:`infinity`/:sql:`-infinity`
+    dates and timestamps to `!date`\.\ `~datetime.date.max`/\
+    `~datetime.date.min` and `!datetime`\.\ `~datetime.datetime.max`/\
+    `~datetime.datetime.min`, and back. Infinite timestamps with timezone
+    load as UTC datetimes.
 
-    The registration is opt-in only: the default adapters keep raising
-    `~psycopg.DataError` on infinite values. Call it on a connection, a
-    cursor, or without arguments to affect the whole program::
-
-        from psycopg.types.datetime import register_infinity_adapters
-
-        register_infinity_adapters(conn)
-
-    Note that, after registration, `datetime.date.min`, `datetime.date.max`,
-    `datetime.datetime.min`, and `datetime.datetime.max` cannot be used to
-    represent finite values anymore, as they are dumped as infinity. Finite
-    values which are valid in PostgreSQL but out of the Python range, such as
-    the date 12000-01-01, are not flattened to `datetime.date.max` or
-    `datetime.datetime.max`: loading them keeps raising `~psycopg.DataError`,
-    to avoid changing their value silently on a round trip.
+    Note that, after registration, the Python `!max` and `!min` values cannot
+    be used to represent their own finite values anymore, as they are dumped as
+    infinity. Finite values which are valid in PostgreSQL but out of the Python
+    range, such as the date 12000-01-01, still raise `~psycopg.DataError`.
 
     :param context: The context where to register the adapters. If `!None`,
         register them globally.

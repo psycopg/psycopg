@@ -296,41 +296,34 @@ Date and time limits in Python
 PostgreSQL date and time objects can represent values that cannot be
 represented by the Python `datetime` objects:
 
-- dates and timestamps after the year 9999, the special value "infinity";
-- dates and timestamps before the year 1, the special value "-infinity";
+- dates and timestamps after the year 9999, the special value :sql:`infinity`;
+- dates and timestamps before the year 1, the special value :sql:`-infinity`;
 - the time 24:00:00.
 
 Loading these values will raise a `~psycopg.DataError`.
 
-If you need to handle these values you can define your own mapping (for
-instance mapping every value greater than `datetime.date.max` to `!date.max`,
-or the time 24:00 to 00:00) and write a subclass of the default loaders
-implementing the added capability; please see :ref:`this example
-<adapt-example-inf-date>` for reference.
-
-If you only need to handle the special values :sql:`infinity` and
+If you only need to handle the PostgreSQL values :sql:`infinity` and
 :sql:`-infinity` you can use the
 `~psycopg.types.datetime.register_infinity_adapters()` function, which maps
-`datetime.date.min` and `~datetime.date.max` to :sql:`-infinity` and
-:sql:`infinity`, and the same for `~datetime.datetime.min` and
-`~datetime.datetime.max`::
+`!date.`\ `~datetime.date.min`/\ `~datetime.date.max` and `!datetime.`\
+`~datetime.datetime.min`/\ `~datetime.datetime.max` to infinities::
 
+    import datetime
     from psycopg.types.datetime import register_infinity_adapters
 
     register_infinity_adapters(conn)
 
-    conn.execute("select 'infinity'::date").fetchone()
-    # (datetime.date(9999, 12, 31),)
+    conn.execute("select %s::text", (datetime.date.max,)).fetchone()[0]
+    # 'infinity'
 
-The function can be called on a connection or a cursor, or without argument
-to register the adapters globally. After the registration,
-`~datetime.date.max`, `~datetime.date.min`, `~datetime.datetime.max`, and
-`~datetime.datetime.min` are dumped as :sql:`infinity`/:sql:`-infinity`, so
-they cannot be used to represent finite values anymore. Timestamps with
-timezone load as UTC datetimes, as an infinite timestamp has no timezone.
-Finite values out of the Python range, such as the date 12000-01-01, are not
-mapped to `~datetime.date.max` or `~datetime.datetime.max`: loading them still
-raises `~psycopg.DataError`.
+    conn.execute("select 'infinity'::date").fetchone()[0]
+    # datetime.date(9999, 12, 31)
+
+For other cases you can define your own mapping (for instance mapping every
+value greater than the maximum to `!date.max`, or the time 24:00 to 00:00) and
+write a subclass of the default loaders implementing the added capability;
+please see :ref:`this example <adapt-example-out-of-range-dates>` for
+reference.
 
 
 .. index::

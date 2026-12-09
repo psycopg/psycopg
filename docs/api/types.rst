@@ -152,6 +152,8 @@ Date/time adapters
 
 .. autofunction:: register_infinity_adapters
 
+    .. seealso:: :ref:`date-time-limits`
+
     .. versionadded:: 3.4
 
 

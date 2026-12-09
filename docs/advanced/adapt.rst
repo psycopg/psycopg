@@ -278,11 +278,13 @@ In this example the customised adaptation takes effect only on the connection
 
 .. _adapt-example-inf-date:
 
-Example: handling the infinity date
------------------------------------
+.. _adapt-example-out-of-range-dates:
 
-Suppose you want to work with the "infinity" date which is available in
-PostgreSQL but not handled by Python:
+Example: handling out-of-range dates
+------------------------------------
+
+Suppose you want to work with dates available in PostgreSQL but :ref:`not
+handled by Python <date-time-limits>`:
 
 .. code:: python
 
@@ -291,19 +293,37 @@ PostgreSQL but not handled by Python:
        ...
     DataError: date too large (after year 10K): 'infinity'
 
-One possibility would be to store Python's `datetime.date.max` as PostgreSQL
-infinity. For this, let's create a subclass for the dumper and the loader and
-register them in the working scope (globally or just on a connection or
-cursor):
+One possibility would be, when loading from the database, to clamp every
+out-of-range date to `!max` and `!min` and, when dumping Python dates to the
+database, to store `!date.`\ `~datetime.date.max`\/\ `~datetime.date.min` as
+PostgreSQL :sql:`infinity`/:sql:`-infinity`.
+
+To implement this policy, we can create a subclass of the default loader and
+dumper, and register them in the working scope (globally or just on a
+connection or cursor):
 
 .. code:: python
 
     from datetime import date
-
-    # Subclass existing adapters so that the base case is handled normally.
+    import psycopg
     from psycopg.types.datetime import DateLoader, DateDumper
 
+    # Subclass existing adapters so that the base case is handled normally.
+
+    class InfDateLoader(DateLoader):
+        """Date loader clamping out-of-range values to min/max."""
+        def load(self, data):
+            try:
+                return super().load(data)
+            except psycopg.DataError:
+                sdata = str(data, "utf-8")
+                if sdata == "-infinity" or sdata.endswith("BC"):
+                    return date.min
+                else:
+                    return date.max
+
     class InfDateDumper(DateDumper):
+        """Date dumper storing min/max as infinity."""
         def dump(self, obj):
             if obj == date.max:
                 return b"infinity"
@@ -312,22 +332,13 @@ cursor):
             else:
                 return super().dump(obj)
 
-    class InfDateLoader(DateLoader):
-        def load(self, data):
-            if data == b"infinity":
-                return date.max
-            elif data == b"-infinity":
-                return date.min
-            else:
-                return super().load(data)
-
     # The new classes can be registered globally, on a connection, on a cursor
-    cur.adapters.register_dumper(date, InfDateDumper)
     cur.adapters.register_loader("date", InfDateLoader)
+    cur.adapters.register_dumper(date, InfDateDumper)
 
     cur.execute("SELECT %s::text, %s::text", [date(2020, 12, 31), date.max]).fetchone()
     # ('2020-12-31', 'infinity')
-    cur.execute("SELECT '2020-12-31'::date, 'infinity'::date").fetchone()
+    cur.execute("SELECT '2020-12-31'::date, '12000-01-01'::date").fetchone()
     # (datetime.date(2020, 12, 31), datetime.date(9999, 12, 31))
 
 .. seealso::
