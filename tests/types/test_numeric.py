@@ -782,8 +782,7 @@ def test_oid_lookup(conn, typename, fmt_out):
 
 
 @pytest.mark.skipif(
-    pq.__impl__ == "python",
-    reason="c dumpers not available in python impl"
+    pq.__impl__ == "python", reason="c dumpers not available in python impl"
 )
 def test_fast_decimal_abi_supported():
     # ideally all supported 64 bit platforms with _decimal can use fast path
@@ -830,7 +829,7 @@ def skip_huge_pydecimal(request):
 @pytest.mark.usefixtures("dumper_cls")
 @pytest.mark.skipif(
     hasattr(psycopg._cmodule._psycopg, "DecimalBinaryDumperFast"),
-    reason="slow exposure not tested with fast support"
+    reason="slow exposure not tested with fast support",
 )
 def test_cslow_exposure():
     mod = psycopg._cmodule._psycopg
@@ -843,7 +842,7 @@ def test_cslow_exposure():
 @pytest.mark.usefixtures("dumper_cls")
 @pytest.mark.skipif(
     not hasattr(psycopg._cmodule._psycopg, "DecimalBinaryDumperFast"),
-    reason="fast exposure not tested with only slow support"
+    reason="fast exposure not tested with only slow support",
 )
 def test_cfast_exposure():
     mod = psycopg._cmodule._psycopg
@@ -868,7 +867,9 @@ def test_cfast_exposure():
 )
 @pytest.mark.parametrize("exp", [-9, -8, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 8, 9])
 @pytest.mark.parametrize("sign", ["", "-"])
-def test_decimal_binary_dumper_exhaustive(dumper_cls, digits_len, exp, sign, skip_huge_pydecimal):
+def test_decimal_binary_dumper_exhaustive(
+    dumper_cls, digits_len, exp, sign, skip_huge_pydecimal
+):
     pattern = "".join(str((i % 9) + 1) for i in range(digits_len))
     val = skip_huge_pydecimal(f"{sign}{pattern}e{exp}")
     cval = dumper_cls(Decimal).dump(val)
@@ -878,7 +879,9 @@ def test_decimal_binary_dumper_exhaustive(dumper_cls, digits_len, exp, sign, ski
 
 @pytest.mark.parametrize("zeros_tail", [1, 2, 3, 4, 5, 8, 15, 19, 20, 25])
 @pytest.mark.parametrize("exp", [-8, -3, -2, -1, 0, 1, 2, 3, 8])
-def test_decimal_binary_dumper_trailing_zeros(dumper_cls, zeros_tail, exp, skip_huge_pydecimal):
+def test_decimal_binary_dumper_trailing_zeros(
+    dumper_cls, zeros_tail, exp, skip_huge_pydecimal
+):
     val = skip_huge_pydecimal(f"12345{'0' * zeros_tail}e{exp}")
     cval = dumper_cls(Decimal).dump(val)
     pyval = PyDecimalBinaryDumper(Decimal).dump(val) or bytes()
