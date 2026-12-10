@@ -29,17 +29,18 @@ from psycopg import errors as e
 from psycopg._wrappers import Int2, Int4, Int8, IntNumeric
 
 from psycopg_c.types.mpdec cimport (
-    check_decimal_abi,
-    dump_decimal_to_numeric_binary_fast,
-    NUMERIC_POS,
-    NUMERIC_NEG,
-    NUMERIC_NAN,
-    NUMERIC_PINF,
-    NUMERIC_NINF,
-    MAX_WEIGHT,
     MAX_DSCALE,
     MAX_PGDIGITS,
+    MAX_WEIGHT,
+    NUMERIC_NAN,
+    NUMERIC_NEG,
+    NUMERIC_NINF,
+    NUMERIC_PINF,
+    NUMERIC_POS,
+    check_decimal_abi,
+    dump_decimal_to_numeric_binary_fast,
 )
+
 
 cdef PyTypeObject *PyDec_Type = <PyTypeObject *>Decimal
 cdef bint _use_fast_decimal
@@ -52,8 +53,6 @@ if _decimal_abi_warning is not None:
         RuntimeWarning,
         stacklevel=2,
     )
-_USE_FAST_DECIMAL = _use_fast_decimal
-
 
 
 cdef extern from "Python.h":
@@ -598,13 +597,9 @@ cdef class NumericBinaryLoader(CLoader):
 
 
 @cython.final
-cdef class _FastDecimalBinaryDumper(CDumper):
+cdef class DecimalBinaryDumperFast(CDumper):
     format = PQ_BINARY
     oid = oids.NUMERIC_OID
-
-    def __cinit__(self, cls, context: AdaptContext | None = None):
-        if not _use_fast_decimal:
-            raise RuntimeError("_FastDecimalBinaryDumper is not supported")
 
     cdef Py_ssize_t cdump(self, obj, bytearray rv, Py_ssize_t offset) except -1:
         if not PyObject_TypeCheck(obj, PyDec_Type):
@@ -615,18 +610,12 @@ cdef class _FastDecimalBinaryDumper(CDumper):
 
 
 @cython.final
-cdef class _SlowDecimalBinaryDumper(CDumper):
+cdef class DecimalBinaryDumperSlow(CDumper):
     format = PQ_BINARY
     oid = oids.NUMERIC_OID
 
     cdef Py_ssize_t cdump(self, obj, bytearray rv, Py_ssize_t offset) except -1:
         return dump_decimal_to_numeric_binary(obj, rv, offset)
-
-
-if _use_fast_decimal:
-    DecimalBinaryDumper = _FastDecimalBinaryDumper
-else:
-    DecimalBinaryDumper = _SlowDecimalBinaryDumper
 
 
 cdef class _MixedNumericDumper(CDumper):
@@ -663,13 +652,8 @@ cdef class NumericDumper(_MixedNumericDumper):
 
 
 @cython.final
-cdef class _FastNumericBinaryDumper(_MixedNumericDumper):
-
+cdef class NumericBinaryDumperFast(_MixedNumericDumper):
     format = PQ_BINARY
-
-    def __cinit__(self, cls, context: AdaptContext | None = None):
-        if not _use_fast_decimal:
-            raise RuntimeError("_FastNumericBinaryDumper is not supported")
 
     cdef Py_ssize_t cdump(self, obj, bytearray rv, Py_ssize_t offset) except -1:
         if PyObject_TypeCheck(obj, PyDec_Type):
@@ -685,8 +669,7 @@ cdef class _FastNumericBinaryDumper(_MixedNumericDumper):
 
 
 @cython.final
-cdef class _SlowNumericBinaryDumper(_MixedNumericDumper):
-
+cdef class NumericBinaryDumperSlow(_MixedNumericDumper):
     format = PQ_BINARY
 
     cdef Py_ssize_t cdump(self, obj, bytearray rv, Py_ssize_t offset) except -1:
@@ -701,10 +684,15 @@ cdef class _SlowNumericBinaryDumper(_MixedNumericDumper):
                 )
         return dump_int_to_numeric_binary(obj, rv, offset)
 
+
 if _use_fast_decimal:
-    NumericBinaryDumper = _FastNumericBinaryDumper
+    DecimalBinaryDumper = DecimalBinaryDumperFast
+    NumericBinaryDumper = NumericBinaryDumperFast
 else:
-    NumericBinaryDumper = _SlowNumericBinaryDumper
+    DecimalBinaryDumper = DecimalBinaryDumperSlow
+    NumericBinaryDumper = NumericBinaryDumperSlow
+    del globals()["DecimalBinaryDumperFast"]
+    del globals()["NumericBinaryDumperFast"]
 
 
 cdef Py_ssize_t dump_decimal_to_text(obj, bytearray rv, Py_ssize_t offset) except -1:

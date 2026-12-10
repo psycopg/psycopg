@@ -5,14 +5,17 @@ Fast adapters for libmpdec based _decimal.Decimal.
 # Copyright (C) 2026 The Psycopg Team
 
 cimport cython
-from libc.stdint cimport uint8_t, uint16_t, uint32_t, uint64_t, int64_t
+from libc.stdint cimport int64_t, uint8_t, uint16_t, uint32_t, uint64_t
 from libc.string cimport memcpy
-from cpython.bytearray cimport PyByteArray_GET_SIZE, PyByteArray_Resize, PyByteArray_AS_STRING
 from cpython.object cimport PyObject_TypeCheck, PyTypeObject
+from cpython.bytearray cimport PyByteArray_AS_STRING, PyByteArray_GET_SIZE
+from cpython.bytearray cimport PyByteArray_Resize
 
 import sys
 from decimal import Decimal
+
 from psycopg import errors as e
+
 from psycopg_c._psycopg cimport endian
 
 

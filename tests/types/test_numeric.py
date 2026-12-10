@@ -787,19 +787,23 @@ def _psycopg_c():
 
 
 def test_fast_decimal_abi_supported(_psycopg_c):
-    # ideally all supported 64 bit platforms can use decimal fast path
+    # ideally all supported 64 bit platforms with _decimal can use fast path
     # bark in CI if the runtime ABI guard disabled it
-    if sys.implementation.name == "cpython" and sys.maxsize > 2**32:
-        assert _psycopg_c._USE_FAST_DECIMAL is True
+    if (
+        sys.implementation.name == "cpython" and
+        sys.maxsize > 2**32 and
+        sys.modules.get("_decimal")
+    ):
+        assert hasattr(_psycopg_c, 'DecimalBinaryDumperFast') is True
 
 
 @pytest.fixture(params=["fast", "slow"])
 def dumper_cls(_psycopg_c, request):
     if request.param == "slow":
-        return _psycopg_c._SlowDecimalBinaryDumper
-    if not _psycopg_c._USE_FAST_DECIMAL:
+        return _psycopg_c.DecimalBinaryDumperSlow
+    if not hasattr(_psycopg_c, 'DecimalBinaryDumperFast'):
         pytest.skip("fast decimal dumper not available")
-    return _psycopg_c._FastDecimalBinaryDumper
+    return _psycopg_c.DecimalBinaryDumperFast
 
 
 # fast path should be usable on inherited classes
@@ -838,37 +842,35 @@ def decimal_from_string(klass, s):
 
 
 def test_slow_fast_behavior(_psycopg_c):
-    if not _psycopg_c._USE_FAST_DECIMAL:
+    if not hasattr(_psycopg_c, 'DecimalBinaryDumperFast'):
         # default dumpers point to slow
-        assert _psycopg_c.DecimalBinaryDumper == _psycopg_c._SlowDecimalBinaryDumper
-        assert _psycopg_c.NumericBinaryDumper == _psycopg_c._SlowNumericBinaryDumper
-        # fast cannot be instantiated
-        with pytest.raises(RuntimeError):
-            _psycopg_c._FastDecimalBinaryDumper(Decimal)
-        with pytest.raises(RuntimeError):
-            _psycopg_c._FastNumericBinaryDumper(Decimal)
+        assert _psycopg_c.DecimalBinaryDumper == _psycopg_c.DecimalBinaryDumperSlow
+        assert _psycopg_c.NumericBinaryDumper == _psycopg_c.NumericBinaryDumperSlow
+        # fast is not exported
+        assert hasattr(_psycopg_c, 'DecimalBinaryDumperFast') is False
+        assert hasattr(_psycopg_c, 'NumericBinaryDumperFast') is False
     else:
         # default dumpers point to fast
-        assert _psycopg_c.DecimalBinaryDumper == _psycopg_c._FastDecimalBinaryDumper
-        assert _psycopg_c.NumericBinaryDumper == _psycopg_c._FastNumericBinaryDumper
-        # _FastDecimalBinaryDumper should accept Decimal like
-        val = _psycopg_c._FastDecimalBinaryDumper(Decimal).dump(Decimal())
+        assert _psycopg_c.DecimalBinaryDumper == _psycopg_c.DecimalBinaryDumperFast
+        assert _psycopg_c.NumericBinaryDumper == _psycopg_c.NumericBinaryDumperFast
+        # fast DecimalBinaryDumper should accept Decimal like
+        val = _psycopg_c.DecimalBinaryDumperFast(Decimal).dump(Decimal())
         assert val == b"\x00" * 8
-        val = _psycopg_c._FastDecimalBinaryDumper(Money).dump(Money())
+        val = _psycopg_c.DecimalBinaryDumperFast(Money).dump(Money())
         assert val == b"\x00" * 8
         # and raise on others
         with pytest.raises(TypeError):
-            _psycopg_c._FastDecimalBinaryDumper(Decimal).dump(123)
-        # _FastNumericBinaryDumper should accept Decimal and int like
-        val = _psycopg_c._FastNumericBinaryDumper(Decimal).dump(Decimal())
+            _psycopg_c.DecimalBinaryDumperFast(Decimal).dump(123)
+        # fast NumericBinaryDumper should accept Decimal and int like
+        val = _psycopg_c.NumericBinaryDumperFast(Decimal).dump(Decimal())
         assert val == b"\x00" * 8
-        val = _psycopg_c._FastNumericBinaryDumper(Money).dump(Money())
+        val = _psycopg_c.NumericBinaryDumperFast(Money).dump(Money())
         assert val == b"\x00" * 8
-        val = _psycopg_c._FastNumericBinaryDumper(int).dump(0)
+        val = _psycopg_c.NumericBinaryDumperFast(int).dump(0)
         assert val == b"\x00\x01" + b"\x00" * 8
         # and raise on others
         with pytest.raises(TypeError):
-            _psycopg_c._FastNumericBinaryDumper(Decimal).dump("123")
+            _psycopg_c.NumericBinaryDumperFast(Decimal).dump("123")
 
 
 @pytest.mark.parametrize(
