@@ -597,6 +597,8 @@ def register_default_adapters(context: AdaptContext) -> None:
     adapters.register_dumper(Int2, Int2Dumper)
     adapters.register_dumper(Int4, Int4Dumper)
     adapters.register_dumper(Int8, Int8Dumper)
+    # Register the binary dumper before the text one to keep text for %s
+    adapters.register_dumper(IntNumeric, IntNumericBinaryDumper)
     adapters.register_dumper(IntNumeric, IntNumericDumper)
     adapters.register_dumper(Oid, OidDumper)
     adapters.register_dumper(Oid8, Oid8Dumper)
