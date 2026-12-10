@@ -143,6 +143,20 @@ its `~psycopg.adapt.AdaptersMap.types` attribute.
    .. automethod:: get_by_subtype
 
 
+.. _datetime-adapters:
+
+Date/time adapters
+------------------
+
+.. currentmodule:: psycopg.types.datetime
+
+.. autofunction:: register_infinity_adapters
+
+    .. seealso:: :ref:`date-time-limits`
+
+    .. versionadded:: 3.4
+
+
 .. _json-adapters:
 
 JSON adapters

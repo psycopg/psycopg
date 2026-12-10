@@ -296,17 +296,34 @@ Date and time limits in Python
 PostgreSQL date and time objects can represent values that cannot be
 represented by the Python `datetime` objects:
 
-- dates and timestamps after the year 9999, the special value "infinity";
-- dates and timestamps before the year 1, the special value "-infinity";
+- dates and timestamps after the year 9999, the special value :sql:`infinity`;
+- dates and timestamps before the year 1, the special value :sql:`-infinity`;
 - the time 24:00:00.
 
 Loading these values will raise a `~psycopg.DataError`.
 
-If you need to handle these values you can define your own mapping (for
-instance mapping every value greater than `datetime.date.max` to `!date.max`,
-or the time 24:00 to 00:00) and write a subclass of the default loaders
-implementing the added capability; please see :ref:`this example
-<adapt-example-inf-date>` for reference.
+If you only need to handle the PostgreSQL values :sql:`infinity` and
+:sql:`-infinity` you can use the
+`~psycopg.types.datetime.register_infinity_adapters()` function, which maps
+`!date.`\ `~datetime.date.min`/\ `~datetime.date.max` and `!datetime.`\
+`~datetime.datetime.min`/\ `~datetime.datetime.max` to infinities::
+
+    import datetime
+    from psycopg.types.datetime import register_infinity_adapters
+
+    register_infinity_adapters(conn)
+
+    conn.execute("select %s::text", (datetime.date.max,)).fetchone()[0]
+    # 'infinity'
+
+    conn.execute("select 'infinity'::date").fetchone()[0]
+    # datetime.date(9999, 12, 31)
+
+For other cases you can define your own mapping (for instance mapping every
+value greater than the maximum to `!date.max`, or the time 24:00 to 00:00) and
+write a subclass of the default loaders implementing the added capability;
+please see :ref:`this example <adapt-example-out-of-range-dates>` for
+reference.
 
 
 .. index::

@@ -478,10 +478,11 @@ than Python `!date.max` but arguably less than infinity, will still
 overflow.
 
 In Psycopg 3, every date greater than year 9999 will overflow, including
-infinity. If you would like to customize this mapping (for instance flattening
-every date past Y10K to `!date.max`) you can subclass and adapt the
-appropriate loaders: take a look at :ref:`this example
-<adapt-example-inf-date>` to see how.
+infinity. If you would like to map Python `!min`\/`!max` to infinities you can
+use the function `~psycopg.types.datetime.register_infinity_adapters()`. For
+further customization of the mapping (for example flattening every date past
+Y10K to `!date.max`) you can subclass and adapt the appropriate loaders: take
+a look at :ref:`this example <adapt-example-out-of-range-dates>` to see how.
 
 .. __: https://www.psycopg.org/docs/usage.html#infinite-dates-handling
 
