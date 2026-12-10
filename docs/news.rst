@@ -19,6 +19,8 @@ Psycopg 3.3.11 (unreleased)
   (:ticket:`#1550`).
 - Fix dumping `~types.numeric.IntNumeric` as :sql:`numeric` in binary format
   (:ticket:`#1553`).
+- Raise `!DataError` loading :sql:`interval` values whose number of days
+  doesn't fit a `!timedelta` (:ticket:`#1552`).
 
 
 Current release
