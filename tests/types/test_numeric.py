@@ -823,6 +823,7 @@ def skip_huge_pydecimal(request):
         except ValueError:
             name = request.node.name[:70]
             pytest.skip(f"{name}...]: this decimal module can't parse long strings")
+
     return _parse
 
 
