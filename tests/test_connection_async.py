@@ -620,6 +620,22 @@ async def test_notice_handlers(aconn, caplog):
         aconn.remove_notice_handler(cb1)
 
 
+@pytest.mark.crdb("skip", reason="no debug messages on connection")
+async def test_notice_handler_connecting(aconn_cls, dsn):
+    # At this level the server sends messages before the connection is ready.
+    async with await aconn_cls.connect(
+        dsn, options="-c client_min_messages=debug5"
+    ) as aconn:
+        first = []
+        aconn.add_notice_handler(lambda diag: first.append(diag.message_primary))
+        assert first and all(first)
+
+        # The messages are only passed to the first handler.
+        second = []
+        aconn.add_notice_handler(lambda diag: second.append(diag.message_primary))
+        assert not second
+
+
 async def test_execute(aconn):
     cur = await aconn.execute("select %s, %s", [10, 20])
     assert await cur.fetchone() == (10, 20)
