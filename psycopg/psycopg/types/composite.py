@@ -365,8 +365,9 @@ def register_composite(
 
     else:
         if make_sequence:
+            name = getattr(factory, "__name__", factory)
             raise TypeError(
-                "the factory {factory.__name__!r} is not a type: you cannot"
+                f"the factory {name!r} is not a type: you cannot"
                 " create a dumper by specifying `make_sequence`."
             )
 
