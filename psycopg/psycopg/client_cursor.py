@@ -41,9 +41,11 @@ class ClientCursorMixin(BaseCursor[ConnectionType, Row]):
         `!execute()` would do.
 
         """
-        self._tx = adapt.Transformer(self)
-        pgq = self._convert_query(query, params)
-        return pgq.query.decode(self._tx.encoding)
+        # Don't replace the cursor's transformer: it is needed to fetch results.
+        tx = adapt.Transformer(self)
+        pgq = self._query_cls(tx)
+        pgq.convert(query, params)
+        return pgq.query.decode(tx.encoding)
 
     def _execute_send(
         self,
