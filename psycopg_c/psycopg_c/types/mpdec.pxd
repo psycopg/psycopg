@@ -293,7 +293,7 @@ cdef inline Py_ssize_t dump_decimal_to_numeric_binary_fast(
                 else (NUMERIC_NINF if (dec.flags & MPD_NEG) else NUMERIC_PINF)
             ) << 16
         )
-        return 8
+        return sizeof(uint64_t)
 
     if dec.exp < -MAX_DSCALE:
         raise e.DataError(
@@ -315,7 +315,7 @@ cdef inline Py_ssize_t dump_decimal_to_numeric_binary_fast(
         # dscale:       dscale
         header = <uint64_t>NUMERIC_POS << 16 | <uint64_t>dscale
         write_be64(out, header)
-        return 8
+        return sizeof(uint64_t)
 
     # normal case: calculate padding, block count and weight
     pad_right = <int>(dec.exp & 3)
@@ -410,4 +410,4 @@ cdef inline Py_ssize_t dump_decimal_to_numeric_binary_fast(
     )
     write_be64(out, header)
 
-    return 8 + end * 2
+    return sizeof(uint64_t) + end * 2
