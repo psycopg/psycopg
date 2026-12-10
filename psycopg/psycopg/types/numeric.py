@@ -590,49 +590,53 @@ def dump_int_to_numeric_binary(obj: int) -> bytearray:
 
 def register_default_adapters(context: AdaptContext) -> None:
     adapters = context.adapters
+
+    # Unless noted below, prefer to dump binary, as more efficient.
+    # Therefore register the binary dumpers after the text ones.
     adapters.register_dumper(int, IntDumper)
     adapters.register_dumper(int, IntBinaryDumper)
     adapters.register_dumper(float, FloatDumper)
     adapters.register_dumper(float, FloatBinaryDumper)
+
     adapters.register_dumper(Int2, Int2Dumper)
+    adapters.register_dumper(Int2, Int2BinaryDumper)
     adapters.register_dumper(Int4, Int4Dumper)
+    adapters.register_dumper(Int4, Int4BinaryDumper)
     adapters.register_dumper(Int8, Int8Dumper)
-    # Register the binary dumper before the text one to keep text for %s
-    adapters.register_dumper(IntNumeric, IntNumericBinaryDumper)
-    adapters.register_dumper(IntNumeric, IntNumericDumper)
+    adapters.register_dumper(Int8, Int8BinaryDumper)
     adapters.register_dumper(Oid, OidDumper)
+    adapters.register_dumper(Oid, OidBinaryDumper)
     adapters.register_dumper(Oid8, Oid8Dumper)
+    adapters.register_dumper(Oid8, Oid8BinaryDumper)
+    adapters.register_dumper(Float4, Float4Dumper)
+    adapters.register_dumper(Float8, FloatDumper)
+    adapters.register_dumper(Float4, Float4BinaryDumper)
+    adapters.register_dumper(Float8, FloatBinaryDumper)
 
     # The binary dumper is currently some 30% slower, so default to text
     # (see tests/scripts/testdec.py for a rough benchmark)
-    # Also, must be after IntNumericDumper
-    adapters.register_dumper("decimal.Decimal", DecimalBinaryDumper)
-    adapters.register_dumper("decimal.Decimal", DecimalDumper)
+    adapters.register_dumper(IntNumeric, IntNumericBinaryDumper)
+    adapters.register_dumper(IntNumeric, IntNumericDumper)
+    adapters.register_dumper(Decimal, DecimalBinaryDumper)
+    adapters.register_dumper(Decimal, DecimalDumper)
 
-    # Used only by oid, can take both int and Decimal as input
+    # Used only by oid, can take both int and Decimal as input.
+    # Must come after all the other dumpers with the numeric oid,
+    # so that get_dumper_by_oid() returns these.
     adapters.register_dumper(None, NumericBinaryDumper)
     adapters.register_dumper(None, NumericDumper)
 
-    adapters.register_dumper(Float4, Float4Dumper)
-    adapters.register_dumper(Float8, FloatDumper)
-    adapters.register_dumper(Int2, Int2BinaryDumper)
-    adapters.register_dumper(Int4, Int4BinaryDumper)
-    adapters.register_dumper(Int8, Int8BinaryDumper)
-    adapters.register_dumper(Oid, OidBinaryDumper)
-    adapters.register_dumper(Oid8, Oid8BinaryDumper)
-    adapters.register_dumper(Float4, Float4BinaryDumper)
-    adapters.register_dumper(Float8, FloatBinaryDumper)
     adapters.register_loader("int2", IntLoader)
-    adapters.register_loader("int4", IntLoader)
-    adapters.register_loader("int8", IntLoader)
-    adapters.register_loader("oid", IntLoader)
     adapters.register_loader("int2", Int2BinaryLoader)
+    adapters.register_loader("int4", IntLoader)
     adapters.register_loader("int4", Int4BinaryLoader)
+    adapters.register_loader("int8", IntLoader)
     adapters.register_loader("int8", Int8BinaryLoader)
+    adapters.register_loader("oid", IntLoader)
     adapters.register_loader("oid", OidBinaryLoader)
     adapters.register_loader("float4", FloatLoader)
-    adapters.register_loader("float8", FloatLoader)
     adapters.register_loader("float4", Float4BinaryLoader)
+    adapters.register_loader("float8", FloatLoader)
     adapters.register_loader("float8", Float8BinaryLoader)
     adapters.register_loader("numeric", NumericLoader)
     adapters.register_loader("numeric", NumericBinaryLoader)
