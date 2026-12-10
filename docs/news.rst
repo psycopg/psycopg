@@ -39,6 +39,8 @@ Psycopg 3.4.0 (unreleased)
   `pq.OAuthBearerRequest`, `pq.OAuthBearerRequestV2`, `pq.PromptOAuthDevice`,
   `pq.AuthData`, `pq.get_auth_data_hook()`, `Capabilities.has_oauth_hook()`,
   `Capabilities.has_oauth_hook_v2()`.
+- Add `pq.PGconn.ssl_attribute()` and `pq.PGconn.ssl_attribute_names`,
+  wrapping `PQsslAttribute()` and `PQsslAttributeNames()` (:ticket:`#1500`).
 - Drop support for Python 3.10 (:ticket:`#1546`).
 
 
