@@ -6,6 +6,7 @@ on:
       - "master"
       - "maint-3.1"
       - "maint-3.2"
+      - "maint-3.3"
       - "sqlalchemy_pipeline"
       - "django_pipeline"
     paths-ignore:
