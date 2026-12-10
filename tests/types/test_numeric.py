@@ -13,7 +13,7 @@ from psycopg import pq, sql
 from psycopg.abc import Buffer
 from psycopg.adapt import PyFormat, Transformer
 from psycopg.types.numeric import Float4, FloatLoader, Int2, Int4, Int8
-from psycopg.types.numeric import Int8BinaryDumper, Int8Dumper, Oid
+from psycopg.types.numeric import Int8BinaryDumper, Int8Dumper, IntNumeric, Oid
 
 from ..fix_crdb import is_crdb, skip_crdb
 
@@ -779,6 +779,16 @@ def test_repr_wrapper(conn, wrapper, fmt_in):
     cur = conn.execute(f"select pg_typeof(%{fmt_in.value})::oid", [wrapper(0)])
     oid = cur.fetchone()[0]
     assert oid == psycopg.postgres.types[wrapper.__name__.lower()].oid
+
+
+@pytest.mark.parametrize("val", [0, -1, 2**40, 2**63, -(2**100) - 1])
+@pytest.mark.parametrize("fmt_in", PyFormat)
+def test_dump_int_numeric(conn, val, fmt_in):
+    cur = conn.execute(
+        f"select pg_typeof(%{fmt_in.value})::text, %{fmt_in.value}::text",
+        [IntNumeric(val)] * 2,
+    )
+    assert cur.fetchone() == ("numeric", str(val))
 
 
 @pytest.mark.pg(">= 19")

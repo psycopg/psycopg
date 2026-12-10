@@ -49,6 +49,8 @@ Psycopg 3.3.11 (unreleased)
   memory as long as the cursor object was alive (:ticket:`#1547`).
 - Fix `ClientCursor.mogrify()` discarding the results of a previous query
   (:ticket:`#1550`).
+- Fix dumping `~types.numeric.IntNumeric` as :sql:`numeric` in binary format
+  (:ticket:`#1553`).
 
 
 Current release
