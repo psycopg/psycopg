@@ -47,6 +47,8 @@ Psycopg 3.3.11 (unreleased)
 
 - Release the query result when a cursor is closed. Previously it was kept in
   memory as long as the cursor object was alive (:ticket:`#1547`).
+- Fix `ClientCursor.mogrify()` discarding the results of a previous query
+  (:ticket:`#1550`).
 
 
 Current release

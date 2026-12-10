@@ -134,6 +134,14 @@ def test_mogrify(conn, query, params, want):
     assert got == want
 
 
+def test_mogrify_after_execute(conn):
+    cur = conn.cursor()
+    cur.execute("select generate_series(1, 3)")
+    assert cur.fetchone() == (1,)
+    assert cur.mogrify("select %s", ["x"]) == "select 'x'"
+    assert cur.fetchall() == [(2,), (3,)]
+
+
 @pytest.mark.parametrize("encoding", ["utf8", crdb_encoding("latin9")])
 def test_mogrify_encoding(conn, encoding):
     conn.execute(f"set client_encoding to {encoding}")
