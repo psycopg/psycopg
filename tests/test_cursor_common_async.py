@@ -70,6 +70,28 @@ async def test_close(aconn):
     assert cur.closed
 
 
+async def test_close_release_result(aconn):
+    cur = aconn.cursor()
+    await cur.execute("select generate_series(1, 3)")
+    await cur.fetchone()
+    assert cur._tx.pgresult is not None
+    await cur.close()
+    assert cur.pgresult is None
+    assert cur._tx.pgresult is None
+
+
+async def test_close_release_result_loader_changed(aconn):
+    cur = aconn.cursor()
+    await cur.execute("select 'hello'::text")
+    query = cur._query
+    cur.adapters.register_loader("text", make_loader("!"))
+    assert (await cur.fetchone()) == ("hello!",)
+    assert query._tx is not cur._tx
+    await cur.close()
+    assert cur._tx.pgresult is None
+    assert query._tx.pgresult is None
+
+
 async def test_cursor_close_fetchone(aconn):
     cur = aconn.cursor()
     assert not cur.closed
