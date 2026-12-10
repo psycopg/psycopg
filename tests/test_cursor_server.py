@@ -8,6 +8,7 @@ import psycopg
 from psycopg import errors as e
 from psycopg import pq, rows
 
+from .test_adapt import make_loader
 from ._test_cursor import ph
 
 pytestmark = pytest.mark.crdb_skip("server-side cursor")
@@ -163,6 +164,28 @@ def test_close(conn, recwarn):
     assert not conn.execute("select * from pg_cursors where name = 'foo'").fetchone()
     del cur
     assert not recwarn, [str(w.message) for w in recwarn.list]
+
+
+def test_close_release_result(conn):
+    cur = conn.cursor("foo")
+    cur.execute("select generate_series(1, 3)")
+    cur.fetchmany(2)
+    assert cur._tx.pgresult is not None
+    cur.close()
+    assert cur.pgresult is None
+    assert cur._tx.pgresult is None
+
+
+def test_close_release_result_loader_changed(conn):
+    cur = conn.cursor("foo")
+    cur.execute("select 'hello'::text")
+    query = cur._query
+    cur.adapters.register_loader("text", make_loader("!"))
+    assert cur.fetchone() == ("hello!",)
+    assert query._tx is not cur._tx
+    cur.close()
+    assert cur._tx.pgresult is None
+    assert query._tx.pgresult is None
 
 
 def test_close_idempotent(conn):
