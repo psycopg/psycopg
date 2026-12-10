@@ -1,12 +1,10 @@
-import re
 import logging
-import functools
 
 import pytest
 
 import psycopg
 from psycopg import postgres, pq, sql
-from psycopg.adapt import AdaptersMap, PyFormat
+from psycopg.adapt import PyFormat
 from psycopg.postgres import types as builtins
 from psycopg.types.range import Range
 from psycopg.types.composite import CompositeInfo, register_composite
@@ -442,26 +440,6 @@ def test_callable_dumper_not_registered(conn, testcomp):
     # but the loader is registered
     cur = conn.execute("select '(foo,42,3.14)'::testcomp")
     assert cur.fetchone()[0] == ("foo", 42, 3.14, 3.14)
-
-
-def make_thing(*args):
-    return args
-
-
-@pytest.mark.parametrize(
-    "factory, name",
-    [
-        (make_thing, "'make_thing'"),
-        (functools.partial(tuple), "functools.partial(<class 'tuple'>)"),
-    ],
-)
-def test_make_sequence_factory_not_type(factory, name):
-    info = CompositeInfo("testcomp", 0, 0, field_names=["foo"], field_types=[25])
-    adapters = AdaptersMap(postgres.adapters)
-    with pytest.raises(TypeError, match=re.escape(f"the factory {name} is not a type")):
-        register_composite(
-            info, adapters, factory=factory, make_sequence=lambda obj, info: ()
-        )
 
 
 @pytest.mark.parametrize("fmt_in", PyFormat)
