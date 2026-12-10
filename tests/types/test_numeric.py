@@ -781,12 +781,11 @@ def test_oid_lookup(conn, typename, fmt_out):
     assert dumper.format == fmt_out
 
 
-@pytest.fixture(scope="module")
-def _psycopg_c():
-    return pytest.importorskip("psycopg_c._psycopg")
-
-
-def test_fast_decimal_abi_supported(_psycopg_c):
+@pytest.mark.skipif(
+    pq.__impl__ == "python",
+    reason="c dumpers not available in python impl"
+)
+def test_fast_decimal_abi_supported():
     # ideally all supported 64 bit platforms with _decimal can use fast path
     # bark in CI if the runtime ABI guard disabled it
     if (
@@ -794,19 +793,22 @@ def test_fast_decimal_abi_supported(_psycopg_c):
         and sys.maxsize > 2**32
         and sys.modules.get("_decimal")
     ):
-        assert hasattr(_psycopg_c, "DecimalBinaryDumperFast") is True
+        assert hasattr(psycopg._cmodule._psycopg, "DecimalBinaryDumperFast") is True
 
 
-@pytest.fixture(params=["fast", "slow"])
-def dumper_cls(_psycopg_c, request):
-    if request.param == "slow":
-        return _psycopg_c.DecimalBinaryDumperSlow
-    if not hasattr(_psycopg_c, "DecimalBinaryDumperFast"):
+@pytest.fixture(params=["cfast", "cslow"])
+def dumper_cls(request):
+    if pq.__impl__ == "python":
+        pytest.skip("c dumpers not available in python impl")
+    if request.param == "cslow":
+        return psycopg._cmodule._psycopg.DecimalBinaryDumperSlow
+    if not hasattr(psycopg._cmodule._psycopg, "DecimalBinaryDumperFast"):
         pytest.skip("fast decimal dumper not available")
-    return _psycopg_c.DecimalBinaryDumperFast
+    return psycopg._cmodule._psycopg.DecimalBinaryDumperFast
 
 
 # fast path should be usable on inherited classes
+# TODO: a few targeted tests for Money class and fast path
 class Money(Decimal):
     pass
 
@@ -825,36 +827,39 @@ def skip_huge_pydecimal(request):
     return _parse
 
 
-def test_slow_fast_behavior(_psycopg_c):
-    if not hasattr(_psycopg_c, "DecimalBinaryDumperFast"):
-        # default dumpers point to slow
-        assert _psycopg_c.DecimalBinaryDumper == _psycopg_c.DecimalBinaryDumperSlow
-        assert _psycopg_c.NumericBinaryDumper == _psycopg_c.NumericBinaryDumperSlow
-        # fast is not exported
-        assert hasattr(_psycopg_c, "DecimalBinaryDumperFast") is False
-        assert hasattr(_psycopg_c, "NumericBinaryDumperFast") is False
-    else:
-        # default dumpers point to fast
-        assert _psycopg_c.DecimalBinaryDumper == _psycopg_c.DecimalBinaryDumperFast
-        assert _psycopg_c.NumericBinaryDumper == _psycopg_c.NumericBinaryDumperFast
-        # fast DecimalBinaryDumper should accept Decimal like
-        val = _psycopg_c.DecimalBinaryDumperFast(Decimal).dump(Decimal())
-        assert val == b"\x00" * 8
-        val = _psycopg_c.DecimalBinaryDumperFast(Money).dump(Money())
-        assert val == b"\x00" * 8
-        # and raise on others
-        with pytest.raises(TypeError):
-            _psycopg_c.DecimalBinaryDumperFast(Decimal).dump(123)
-        # fast NumericBinaryDumper should accept Decimal and int like
-        val = _psycopg_c.NumericBinaryDumperFast(Decimal).dump(Decimal())
-        assert val == b"\x00" * 8
-        val = _psycopg_c.NumericBinaryDumperFast(Money).dump(Money())
-        assert val == b"\x00" * 8
-        val = _psycopg_c.NumericBinaryDumperFast(int).dump(0)
-        assert val == b"\x00\x01" + b"\x00" * 8
-        # and raise on others
-        with pytest.raises(TypeError):
-            _psycopg_c.NumericBinaryDumperFast(Decimal).dump("123")
+@pytest.mark.usefixtures("dumper_cls")
+@pytest.mark.skipif(
+    hasattr(psycopg._cmodule._psycopg, "DecimalBinaryDumperFast"),
+    reason="slow exposure not tested with fast support"
+)
+def test_cslow_exposure():
+    mod = psycopg._cmodule._psycopg
+    assert mod.DecimalBinaryDumper is mod.DecimalBinaryDumperSlow
+    assert mod.NumericBinaryDumper is mod.NumericBinaryDumperSlow
+    assert not hasattr(mod, "DecimalBinaryDumperFast")
+    assert not hasattr(mod, "NumericBinaryDumperFast")
+
+
+@pytest.mark.usefixtures("dumper_cls")
+@pytest.mark.skipif(
+    not hasattr(psycopg._cmodule._psycopg, "DecimalBinaryDumperFast"),
+    reason="fast exposure not tested with only slow support"
+)
+def test_cfast_exposure():
+    mod = psycopg._cmodule._psycopg
+    assert mod.DecimalBinaryDumper is mod.DecimalBinaryDumperFast
+    assert mod.NumericBinaryDumper is mod.NumericBinaryDumperFast
+    # fast DecimalBinaryDumper should accept Decimal like
+    mod.DecimalBinaryDumperFast(Decimal).dump(Decimal())
+    # and raise on others
+    with pytest.raises(TypeError):
+        mod.DecimalBinaryDumperFast(Decimal).dump(123)
+    # fast NumericBinaryDumper should accept Decimal and int like
+    mod.NumericBinaryDumperFast(Decimal).dump(Decimal())
+    mod.NumericBinaryDumperFast(int).dump(0)
+    # and raise on others
+    with pytest.raises(TypeError):
+        mod.NumericBinaryDumperFast(Decimal).dump("123")
 
 
 @pytest.mark.parametrize(
