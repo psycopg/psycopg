@@ -790,18 +790,18 @@ def test_fast_decimal_abi_supported(_psycopg_c):
     # ideally all supported 64 bit platforms with _decimal can use fast path
     # bark in CI if the runtime ABI guard disabled it
     if (
-        sys.implementation.name == "cpython" and
-        sys.maxsize > 2**32 and
-        sys.modules.get("_decimal")
+        sys.implementation.name == "cpython"
+        and sys.maxsize > 2**32
+        and sys.modules.get("_decimal")
     ):
-        assert hasattr(_psycopg_c, 'DecimalBinaryDumperFast') is True
+        assert hasattr(_psycopg_c, "DecimalBinaryDumperFast") is True
 
 
 @pytest.fixture(params=["fast", "slow"])
 def dumper_cls(_psycopg_c, request):
     if request.param == "slow":
         return _psycopg_c.DecimalBinaryDumperSlow
-    if not hasattr(_psycopg_c, 'DecimalBinaryDumperFast'):
+    if not hasattr(_psycopg_c, "DecimalBinaryDumperFast"):
         pytest.skip("fast decimal dumper not available")
     return _psycopg_c.DecimalBinaryDumperFast
 
@@ -842,13 +842,13 @@ def decimal_from_string(klass, s):
 
 
 def test_slow_fast_behavior(_psycopg_c):
-    if not hasattr(_psycopg_c, 'DecimalBinaryDumperFast'):
+    if not hasattr(_psycopg_c, "DecimalBinaryDumperFast"):
         # default dumpers point to slow
         assert _psycopg_c.DecimalBinaryDumper == _psycopg_c.DecimalBinaryDumperSlow
         assert _psycopg_c.NumericBinaryDumper == _psycopg_c.NumericBinaryDumperSlow
         # fast is not exported
-        assert hasattr(_psycopg_c, 'DecimalBinaryDumperFast') is False
-        assert hasattr(_psycopg_c, 'NumericBinaryDumperFast') is False
+        assert hasattr(_psycopg_c, "DecimalBinaryDumperFast") is False
+        assert hasattr(_psycopg_c, "NumericBinaryDumperFast") is False
     else:
         # default dumpers point to fast
         assert _psycopg_c.DecimalBinaryDumper == _psycopg_c.DecimalBinaryDumperFast
