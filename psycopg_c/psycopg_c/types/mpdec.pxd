@@ -261,7 +261,7 @@ cdef inline Py_ssize_t dump_decimal_to_numeric_binary_fast(
     cdef uint8_t *out
     cdef uint8_t *digits_out
     cdef Py_ssize_t total_len
-    cdef uint16_t dscale
+    cdef uint16_t dscale, sign
     cdef int pad_right
     cdef mpd_ssize_t max_blocks, weight
     cdef mpd_ssize_t i, last_idx, block_idx, end
@@ -282,17 +282,17 @@ cdef inline Py_ssize_t dump_decimal_to_numeric_binary_fast(
         if PyByteArray_GET_SIZE(rv) < total_len:
             PyByteArray_Resize(rv, total_len)
         out = <uint8_t *>PyByteArray_AS_STRING(rv) + offset
-        # ndigits:      0 << 48
-        # weight:       0 << 32
-        # sign/flags: exp << 16
-        # dscale:       0
-        write_be64(
-            out,
-            <uint64_t>(
-                NUMERIC_NAN if dec.flags & (MPD_NAN | MPD_SNAN)
-                else (NUMERIC_NINF if (dec.flags & MPD_NEG) else NUMERIC_PINF)
-            ) << 16
-        )
+        if dec.flags & (MPD_NAN | MPD_SNAN):
+            sign = NUMERIC_NAN
+        elif dec.flags & MPD_NEG:
+            sign = NUMERIC_NINF
+        else:
+            sign = NUMERIC_PINF
+        # ndigits:    0 << 48
+        # weight:     0 << 32
+        # sign/flags: sign << 16
+        # dscale:     0
+        write_be64(out, <uint64_t>sign << 16)
         return sizeof(uint64_t)
 
     if dec.exp < -MAX_DSCALE:
