@@ -7,6 +7,16 @@
 ``psycopg`` release notes
 =========================
 
+Future releases
+---------------
+
+Psycopg 3.3.11 (unreleased)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- Release the query result when a cursor is closed. Previously it was kept in
+  memory as long as the cursor object was alive (:ticket:`#1547`).
+
+
 Current release
 ---------------
 
