@@ -9,6 +9,8 @@ import psycopg
 from psycopg import pq
 from psycopg.adapt import PyFormat
 
+from ..fix_crdb import skip_crdb
+
 # binary dumper test matrix:
 # - python          DecimalBinaryDumper
 # - c slow build    DecimalBinaryDumperSlow
@@ -182,13 +184,20 @@ def test_binary_dumper_trailing_zeros(conn, zeros_tail, exp):
         "1." + "9" * 16383,  # max dscale with payload
         "0." + "0" * 16383,  # zero with max dscale
         # max weight = 32767, ndigits up to 32768 (before decimal point) + frac digits
-        "9" * (32768 * 4),  # 131072 nines -> 32768 blocks, weight = 32767 (max integer)
-        "9" * (32767 * 4 + 1),  # 131069 nines -> 32768 blocks, weight = 32767
-        "1" + "0" * (32767 * 4),  # 131069 digits, trimmed to 1 block, weight = 32767
-        "1" + "0" * (32766 * 4) + ".1",  # 32768 blocks across decimal point
-        "9" * (32768 * 4) + "." + "9" * 16383,  # absolute max precision (36864 blocks)
-        "1e131071",  # max weight with one block 0001 and tons of zeros
-        "9999e131068",  # max weight with one block 9999 and tons of zeros
+        # 131072 nines -> 32768 blocks, weight = 32767 (max integer)
+        skip_crdb("9" * (32768 * 4), reason="CRDB limits mismatch"),
+        # 131069 nines -> 32768 blocks, weight = 32767
+        skip_crdb("9" * (32767 * 4 + 1), reason="CRDB limits mismatch"),
+        # 131069 digits, trimmed to 1 block, weight = 32767
+        skip_crdb("1" + "0" * (32767 * 4), reason="CRDB limits mismatch"),
+        # 32768 blocks across decimal point
+        skip_crdb("1" + "0" * (32766 * 4) + ".1", reason="CRDB limits mismatch"),
+        # absolute max precision (36864 blocks)
+        skip_crdb("9" * (32768 * 4) + "." + "9" * 16383, reason="CRDB limits mismatch"),
+        # max weight with one block 0001 and tons of zeros
+        skip_crdb("1e131071", reason="CRDB limits mismatch"),
+        # max weight with one block 9999 and tons of zeros
+        skip_crdb("9999e131068", reason="CRDB limits mismatch"),
         # fastpath algo edge cases
         "12345678",  # word_digits <= 8
         "123456789",  # word_digits > 8
