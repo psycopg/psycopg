@@ -7,7 +7,32 @@ import pytest
 
 import psycopg
 from psycopg import pq
-from psycopg.types.numeric import DecimalBinaryDumper as PyDecimalBinaryDumper
+from psycopg.adapt import PyFormat
+
+# binary dumper test matrix:
+# - python          DecimalBinaryDumper
+# - c slow build    DecimalBinaryDumperSlow
+# - c fast build    DecimalBinaryDumperSlow, DecimalBinaryDumperFast
+if pq.__impl__ == "python":
+    _DUMPER_PARAMS = [
+        pytest.param(psycopg.types.numeric.DecimalBinaryDumper, id="python")
+    ]
+else:
+    cmod = psycopg._cmodule._psycopg
+    _DUMPER_PARAMS = [
+        pytest.param(cmod.DecimalBinaryDumperSlow, id="cslow"),
+    ]
+    if hasattr(cmod, "DecimalBinaryDumperFast"):
+        _DUMPER_PARAMS.append(pytest.param(cmod.DecimalBinaryDumperFast, id="cfast"))
+
+
+@pytest.fixture(params=_DUMPER_PARAMS)
+def dumper_cls(request, conn):
+    # activate the dumper explicitly
+    # this is needed to also test slow on fast builds, where
+    # _psycopg.DecimalBinaryDumper would always point to fast by default
+    conn.adapters.register_dumper(Decimal, request.param)
+    return request.param
 
 
 @pytest.fixture
@@ -47,23 +72,6 @@ def test_fast_decimal_abi_supported():
         assert hasattr(psycopg._cmodule._psycopg, "DecimalBinaryDumperFast") is True
 
 
-@pytest.fixture(params=["cfast", "cslow"])
-def dumper_cls(request):
-    if pq.__impl__ == "python":
-        pytest.skip("c dumpers not available in python impl")
-    if request.param == "cslow":
-        return psycopg._cmodule._psycopg.DecimalBinaryDumperSlow
-    if not hasattr(psycopg._cmodule._psycopg, "DecimalBinaryDumperFast"):
-        pytest.skip("fast decimal dumper not available")
-    return psycopg._cmodule._psycopg.DecimalBinaryDumperFast
-
-
-# fast path should be usable on inherited classes
-# TODO: a few targeted tests for Money class and fast path
-class Money(Decimal):
-    pass
-
-
 @pytest.mark.skipif(
     pq.__impl__ == "python"
     or hasattr(psycopg._cmodule._psycopg, "DecimalBinaryDumperFast"),
@@ -99,33 +107,32 @@ def test_cfast_exposure():
         mod.NumericBinaryDumperFast(Decimal).dump("123")
 
 
+@pytest.mark.usefixtures("dumper_cls")
 @pytest.mark.parametrize(
     "digits_len",
     [1, 2, 3, 4, 7, 8, 9, 15, 16, 18, 19, 20, 27, 28, 37, 38, 39, 57, 76, 77],
 )
 @pytest.mark.parametrize("exp", [-9, -8, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 8, 9])
 @pytest.mark.parametrize("sign", ["", "-"])
-def test_decimal_binary_dumper_exhaustive(
-    dumper_cls, digits_len, exp, sign, skip_huge_pydecimal
-):
+def test_binary_dumper_exhaustive(conn, digits_len, exp, sign):
     pattern = "".join(str((i % 9) + 1) for i in range(digits_len))
-    val = skip_huge_pydecimal(f"{sign}{pattern}e{exp}")
-    cval = dumper_cls(Decimal).dump(val)
-    pyval = PyDecimalBinaryDumper(Decimal).dump(val) or bytes()
-    assert bytes(cval) == bytes(pyval)
+    val = Decimal(f"{sign}{pattern}e{exp}")
+    cur = conn.cursor()
+    cur.execute("select %b::text", (val,))
+    assert Decimal(cur.fetchone()[0]) == val
 
 
+@pytest.mark.usefixtures("dumper_cls")
 @pytest.mark.parametrize("zeros_tail", [1, 2, 3, 4, 5, 8, 15, 19, 20, 25])
 @pytest.mark.parametrize("exp", [-8, -3, -2, -1, 0, 1, 2, 3, 8])
-def test_decimal_binary_dumper_trailing_zeros(
-    dumper_cls, zeros_tail, exp, skip_huge_pydecimal
-):
-    val = skip_huge_pydecimal(f"12345{'0' * zeros_tail}e{exp}")
-    cval = dumper_cls(Decimal).dump(val)
-    pyval = PyDecimalBinaryDumper(Decimal).dump(val) or bytes()
-    assert bytes(cval) == bytes(pyval)
+def test_binary_dumper_trailing_zeros(conn, zeros_tail, exp):
+    val = Decimal(f"12345{'0' * zeros_tail}e{exp}")
+    cur = conn.cursor()
+    cur.execute("select %b::text", (val,))
+    assert Decimal(cur.fetchone()[0]) == val
 
 
+@pytest.mark.usefixtures("dumper_cls")
 @pytest.mark.parametrize(
     "num",
     [
@@ -194,11 +201,20 @@ def test_decimal_binary_dumper_trailing_zeros(
         "1.2300000000000000000000000000",  # trailing zeros across block borders
     ],
 )
-def test_decimal_binary_dumper_edge_cases(dumper_cls, num, skip_huge_pydecimal):
+def test_binary_dumper_edge_cases(conn, num, skip_huge_pydecimal):
     val = skip_huge_pydecimal(num)
-    cval = dumper_cls(Decimal).dump(val)
-    pyval = PyDecimalBinaryDumper(Decimal).dump(val) or bytes()
-    assert bytes(cval) == bytes(pyval)
+    cur = conn.cursor()
+    cur.execute("select %b::text", (val,))
+    fetched = skip_huge_pydecimal(cur.fetchone()[0])
+    if val.is_nan():
+        # rule: postgres truncates all NaN variants to NaN
+        assert fetched.is_nan()
+    elif val.is_zero():
+        # rule: postgres truncates different zero reprs to flat zero
+        # with zeroed frac digits (frac not used in test column)
+        assert fetched == Decimal()
+    else:
+        assert fetched == val
 
 
 @pytest.mark.parametrize(
@@ -218,9 +234,21 @@ def test_decimal_binary_dumper_edge_cases(dumper_cls, num, skip_huge_pydecimal):
         "1" + "0" * (32768 * 4),  # 10**131072 -> weight = 32768 (overflow)
     ],
 )
-def test_decimal_binary_dumper_out_of_range(dumper_cls, num, skip_huge_pydecimal):
+def test_binary_dumper_out_of_range(dumper_cls, num, skip_huge_pydecimal):
     val = skip_huge_pydecimal(num)
     with pytest.raises(psycopg.DataError):
         dumper_cls(Decimal).dump(val)
-    with pytest.raises(psycopg.DataError):
-        PyDecimalBinaryDumper(Decimal).dump(val)
+
+
+@pytest.mark.usefixtures("dumper_cls")
+@pytest.mark.parametrize("num", ["0.00", "1234567890.12", "1" * 80 + ".99"])
+def test_binary_dumper_inherited_decimal(conn, dumper_cls, num):
+    class Money(Decimal):
+        pass
+
+    conn.adapters.register_dumper(Money, dumper_cls)
+    assert conn.adapters.get_dumper(Money, PyFormat.BINARY) == dumper_cls
+    val = Money(num)
+    cur = conn.cursor()
+    cur.execute("select %b::text", (val,))
+    assert Money(cur.fetchone()[0]) == val
