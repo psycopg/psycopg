@@ -10,6 +10,29 @@ from psycopg import pq
 from psycopg.types.numeric import DecimalBinaryDumper as PyDecimalBinaryDumper
 
 
+@pytest.fixture
+def skip_huge_pydecimal(request):
+    """
+    Fixture to circumvent the 4300 digits issue on _pydecimal.Decimal(huge_string).
+
+    The fixture skips the full postgres numeric limits for _pydecimal.
+    This is not critical for psycopg as long as the test matrix contains
+    _decimal python builds, as those can test the postgres limits successfully.
+    """
+
+    def _parse(v):
+        mod = sys.modules.get("_decimal")
+        if mod and getattr(mod, "Decimal", None) is Decimal:
+            return Decimal(v)
+        try:
+            return Decimal(v)
+        except ValueError:
+            name = request.node.name[:70]
+            pytest.skip(f"{name}...]: this decimal module can't parse long strings")
+
+    return _parse
+
+
 @pytest.mark.skipif(
     pq.__impl__ == "python", reason="c dumpers not available in python impl"
 )
@@ -41,25 +64,10 @@ class Money(Decimal):
     pass
 
 
-@pytest.fixture
-def skip_huge_pydecimal(request):
-    def _parse(v):
-        mod = sys.modules.get("_decimal")
-        if mod and getattr(mod, "Decimal", None) is Decimal:
-            return Decimal(v)
-        try:
-            return Decimal(v)
-        except ValueError:
-            name = request.node.name[:70]
-            pytest.skip(f"{name}...]: this decimal module can't parse long strings")
-
-    return _parse
-
-
-@pytest.mark.usefixtures("dumper_cls")
 @pytest.mark.skipif(
-    hasattr(psycopg._cmodule._psycopg, "DecimalBinaryDumperFast"),
-    reason="slow exposure not tested with fast support",
+    pq.__impl__ == "python"
+    or hasattr(psycopg._cmodule._psycopg, "DecimalBinaryDumperFast"),
+    reason="slow exposure skipped with python impl or cfast",
 )
 def test_cslow_exposure():
     mod = psycopg._cmodule._psycopg
@@ -69,10 +77,10 @@ def test_cslow_exposure():
     assert not hasattr(mod, "NumericBinaryDumperFast")
 
 
-@pytest.mark.usefixtures("dumper_cls")
 @pytest.mark.skipif(
-    not hasattr(psycopg._cmodule._psycopg, "DecimalBinaryDumperFast"),
-    reason="fast exposure not tested with only slow support",
+    pq.__impl__ == "python"
+    or not hasattr(psycopg._cmodule._psycopg, "DecimalBinaryDumperFast"),
+    reason="fast exposure skipped with python impl or cslow",
 )
 def test_cfast_exposure():
     mod = psycopg._cmodule._psycopg
