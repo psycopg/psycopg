@@ -3,8 +3,10 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+import psycopg
 from psycopg import DataError, pq, sql
-from psycopg.adapt import PyFormat
+from psycopg.adapt import PyFormat, Transformer
+from psycopg.postgres import types as builtins
 
 try:
     from psycopg.types.datetime import register_infinity_adapters
@@ -853,6 +855,21 @@ class TestInterval:
         cur = conn.cursor(binary=fmt_out)
         cur.execute(f"select '{expr}'::interval")
         assert cur.fetchone()[0] == as_td(val)
+
+    @pytest.mark.parametrize("has_conn", [False, True])
+    def test_load_interval_no_intervalstyle(self, has_conn):
+        # A context that never reported IntervalStyle: assume the default.
+        conn = None
+        if has_conn:
+            pgconn = pq.PGconn.connect_start(b"host=/nosuchdir port=1")
+            conn = psycopg.Connection(pgconn)
+        try:
+            tx = Transformer(conn)
+            loader = tx.get_loader(builtins["interval"].oid, pq.Format.TEXT)
+            assert loader.load(b"1 day 00:00:01") == as_td("1d,1s")
+        finally:
+            if conn:
+                conn.close()
 
     @crdb_skip_datestyle
     @pytest.mark.xfail  # weird interval outputs

@@ -10,6 +10,13 @@
 Future releases
 ---------------
 
+Psycopg 3.3.11 (unreleased)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- Fix loading intervals in text format with the Python implementation if the
+  server didn't report an :sql:`IntervalStyle` (:ticket:`#1548`).
+
+
 Psycopg 3.4.0 (unreleased)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^
 
