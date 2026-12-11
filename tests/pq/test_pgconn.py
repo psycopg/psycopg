@@ -357,6 +357,49 @@ def test_get_error_message(pgconn):
     assert "NULL" in pgconn.get_error_message()
 
 
+def test_set_error_verbosity(pgconn):
+    prev = pgconn.set_error_verbosity(pq.ErrorVerbosity.VERBOSE)
+    assert prev == pq.ErrorVerbosity.DEFAULT
+    assert isinstance(prev, pq.ErrorVerbosity)
+    prev = pgconn.set_error_verbosity(pq.ErrorVerbosity.TERSE)
+    assert prev == pq.ErrorVerbosity.VERBOSE
+    pgconn.finish()
+    with pytest.raises(psycopg.OperationalError):
+        pgconn.set_error_verbosity(pq.ErrorVerbosity.DEFAULT)
+
+
+@pytest.mark.crdb("skip", reason="error verbosity")
+def test_set_error_verbosity_message(pgconn):
+    pgconn.set_error_verbosity(pq.ErrorVerbosity.TERSE)
+    pgconn.exec_(b"select 1 / 0")
+    assert b"22012" not in pgconn.error_message
+    pgconn.set_error_verbosity(pq.ErrorVerbosity.VERBOSE)
+    pgconn.exec_(b"select 1 / 0")
+    assert b"22012" in pgconn.error_message
+
+
+def test_set_error_context_visibility(pgconn):
+    prev = pgconn.set_error_context_visibility(pq.ContextVisibility.ALWAYS)
+    assert prev == pq.ContextVisibility.ERRORS
+    assert isinstance(prev, pq.ContextVisibility)
+    prev = pgconn.set_error_context_visibility(pq.ContextVisibility.NEVER)
+    assert prev == pq.ContextVisibility.ALWAYS
+    pgconn.finish()
+    with pytest.raises(psycopg.OperationalError):
+        pgconn.set_error_context_visibility(pq.ContextVisibility.ERRORS)
+
+
+@pytest.mark.crdb_skip("do")
+def test_set_error_context_visibility_message(pgconn):
+    query = b"do $$ begin perform 1 / 0; end $$"
+    pgconn.set_error_context_visibility(pq.ContextVisibility.NEVER)
+    pgconn.exec_(query)
+    assert b"CONTEXT" not in pgconn.error_message
+    pgconn.set_error_context_visibility(pq.ContextVisibility.ERRORS)
+    pgconn.exec_(query)
+    assert b"CONTEXT" in pgconn.error_message
+
+
 def test_backend_pid(pgconn):
     assert isinstance(pgconn.backend_pid, int)
     pgconn.finish()

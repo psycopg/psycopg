@@ -63,6 +63,20 @@ cdef class PGresult:
         else:
             return None
 
+    def verbose_error_message(
+        self, verbosity: ErrorVerbosity, context: ContextVisibility
+    ) -> bytes:
+        cdef char *out = libpq.PQresultVerboseErrorMessage(
+            self._pgresult_ptr,
+            <libpq.PGVerbosity>verbosity,
+            <libpq.PGContextVisibility>context,
+        )
+        if out is NULL:
+            raise MemoryError("couldn't allocate the error message")
+        rv = out[:strlen(out)]
+        libpq.PQfreemem(out)
+        return rv
+
     @property
     def ntuples(self) -> int:
         return libpq.PQntuples(self._pgresult_ptr)
