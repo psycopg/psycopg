@@ -347,7 +347,9 @@ PQresultErrorMessage = pq.PQresultErrorMessage
 PQresultErrorMessage.argtypes = [PGresult_ptr]
 PQresultErrorMessage.restype = c_char_p
 
-# TODO: PQresultVerboseErrorMessage
+PQresultVerboseErrorMessage = pq.PQresultVerboseErrorMessage
+PQresultVerboseErrorMessage.argtypes = [PGresult_ptr, c_int, c_int]
+PQresultVerboseErrorMessage.restype = POINTER(c_char)
 
 PQresultErrorField = pq.PQresultErrorField
 PQresultErrorField.argtypes = [PGresult_ptr, c_int]
@@ -668,6 +670,14 @@ PQgetCopyData.restype = c_int
 
 
 # 33.10. Control Functions
+
+PQsetErrorVerbosity = pq.PQsetErrorVerbosity
+PQsetErrorVerbosity.argtypes = [PGconn_ptr, c_int]
+PQsetErrorVerbosity.restype = c_int
+
+PQsetErrorContextVisibility = pq.PQsetErrorContextVisibility
+PQsetErrorContextVisibility.argtypes = [PGconn_ptr, c_int]
+PQsetErrorContextVisibility.restype = c_int
 
 PQtrace = pq.PQtrace
 PQtrace.argtypes = [PGconn_ptr, FILE_ptr]

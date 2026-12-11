@@ -66,6 +66,17 @@ cdef extern from "libpq-fe.h":
         PGRES_POLLING_OK
         PGRES_POLLING_ACTIVE
 
+    ctypedef enum PGVerbosity:
+        PQERRORS_TERSE
+        PQERRORS_DEFAULT
+        PQERRORS_VERBOSE
+        PQERRORS_SQLSTATE
+
+    ctypedef enum PGContextVisibility:
+        PQSHOW_CONTEXT_NEVER
+        PQSHOW_CONTEXT_ERRORS
+        PQSHOW_CONTEXT_ALWAYS
+
     ctypedef enum PGPing:
         PQPING_OK
         PQPING_REJECT
@@ -181,7 +192,9 @@ cdef extern from "libpq-fe.h":
     ExecStatusType PQresultStatus(const PGresult *res) noexcept nogil
     # PQresStatus: not needed, we have pretty enums
     char *PQresultErrorMessage(const PGresult *res) noexcept nogil
-    # TODO: PQresultVerboseErrorMessage
+    char *PQresultVerboseErrorMessage(
+        const PGresult *res, PGVerbosity verbosity,
+        PGContextVisibility show_context) noexcept nogil
     char *PQresultErrorField(const PGresult *res, int fieldcode) noexcept nogil
     void PQclear(PGresult *res) noexcept nogil
 
@@ -294,6 +307,10 @@ cdef extern from "libpq-fe.h":
     int PQgetCopyData(PGconn *conn, char **buffer, int async) noexcept nogil
 
     # 33.10. Control Functions
+    PGVerbosity PQsetErrorVerbosity(
+        PGconn *conn, PGVerbosity verbosity) noexcept nogil
+    PGContextVisibility PQsetErrorContextVisibility(
+        PGconn *conn, PGContextVisibility show_context) noexcept nogil
     void PQtrace(PGconn *conn, FILE *stream) noexcept nogil
     void PQsetTraceFlags(PGconn *conn, int flags) noexcept nogil
     void PQuntrace(PGconn *conn) noexcept nogil

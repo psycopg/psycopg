@@ -204,6 +204,12 @@ class FinishedPGconn:
     def get_copy_data(self, *args: Any) -> NoReturn:
         self._raise()
 
+    def set_error_verbosity(self, *args: Any) -> NoReturn:
+        self._raise()
+
+    def set_error_context_visibility(self, *args: Any) -> NoReturn:
+        self._raise()
+
     def trace(self, *args: Any) -> NoReturn:
         self._raise()
 
