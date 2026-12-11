@@ -13,6 +13,7 @@ import psycopg.types.numeric
 from psycopg import pq, sql
 from psycopg.adapt import Dumper, PyFormat, Transformer
 from psycopg.types import TypeInfo
+from psycopg._cmodule import _psycopg
 from psycopg.postgres import types as builtins
 from psycopg.types.array import register_array
 
@@ -81,6 +82,47 @@ def test_dump_list_str_none(conn, fmt_in):
 
     cur.execute(f"select %{fmt_in.value}::text[]", (["foo", "", "bar"],))
     assert cur.fetchone()[0] == ["foo", None, "bar"]
+
+
+tests_quotes = ["", "null", "NULL", "Null", "nulls", "nul", "a b", "a,b", "a\tb"]
+tests_quotes += ["{", "}", '"', "\\", '\\"' * 100, 'x"y\\z' * 3, 'final"', '"initial']
+tests_quotes += ["\u1680", "a\u2003", "\u2028b", "\u205f", "\u3000"]
+tests_quotes += ["\u1681\u200b\u2030\u3001"]  # similar, but don't need quotes
+
+
+class StrPyDumper(Dumper):
+    def dump(self, obj: str) -> bytes:
+        return obj.encode()
+
+
+@pytest.mark.parametrize("fmt_in", PyFormat)
+@pytest.mark.parametrize("pydumper", [False, True])
+def test_dump_list_quotes(conn, fmt_in, pydumper):
+    cur = conn.cursor()
+    if pydumper:
+        cur.adapters.register_dumper(str, StrPyDumper)
+    cur.execute(f"select %{fmt_in.value}::text[]", (tests_quotes,))
+    assert cur.fetchone()[0] == tests_quotes
+
+
+@pytest.mark.parametrize("pydumper", [False, True])
+def test_dump_list_quotes_format(conn, pydumper):
+    if pydumper:
+        conn.adapters.register_dumper(str, StrPyDumper)
+    tx = Transformer(conn)
+    obj = ["a", "", "nUlL", "a b", "x,y", 'a"b', "a\\b", "{}", "nulls", "\u3000"]
+    got = tx.get_dumper(obj, PyFormat.TEXT).dump(obj)
+    want = '{a,"","nUlL","a b","x,y","a\\"b","a\\\\b","{}",nulls,"\u3000"}'
+    assert got == want.encode()
+
+
+def test_dump_list_no_sub_dumper():
+    # Without a context the dumper finds a dumper for each item
+    cls = psycopg.adapters.get_dumper_by_oid(builtins["text"].array_oid, pq.Format.TEXT)
+    dumper = cls(type(None), None)
+    assert dumper.sub_dumper is None  # type: ignore[attr-defined]
+    obj = ["a", 1, None, 'x"y', [2.5, ""], []]
+    assert dumper.dump(obj) == rb'{a,1,NULL,"x\"y",{2.5,""},{}}'
 
 
 @pytest.mark.parametrize("fmt_out", pq.Format)
@@ -178,6 +220,33 @@ def test_dump_list_int(conn, obj, want):
     assert cur.fetchone()[0]
 
 
+@pytest.mark.parametrize("fmt_in", PyFormat)
+@pytest.mark.parametrize(
+    "obj, want",
+    [
+        ([1, 2], "int2"),
+        ([None, 1, None], "int2"),
+        ([-(2**15), 2**15 - 1], "int2"),
+        ([2**15, 1], "int4"),
+        ([1, -(2**15) - 1], "int4"),
+        ([[1, None], [None, 2**15]], "int4"),
+        ([[[1]], [[-(2**31)]]], "int4"),
+        ([2**31, None], "int8"),
+        ([[1], [-(2**31) - 1]], "int8"),
+        ([-(2**63), 2**63 - 1], "int8"),
+        ([1, 2**63], "numeric"),
+        ([-(2**63) - 1, 1], "numeric"),
+        ([[1, 2**100], [None, 3]], "numeric"),
+        ([True, False], "bool"),
+        ([[None, 1.0], [2.0, None]], "float8"),
+        ([[None, b"a"], [b"b", None]], "bytea"),
+    ],
+)
+def test_dump_list_element_type(fmt_in, obj, want):
+    dumper = Transformer().get_dumper(obj, fmt_in)
+    assert dumper.oid == builtins[want].array_oid
+
+
 @pytest.mark.parametrize(
     "input",
     [
@@ -185,7 +254,7 @@ def test_dump_list_int(conn, obj, want):
         [["a"], []],
         [[], ["a"]],
         [[["a"]], ["b"]],
-        # [["a"], [["b"]]],  # todo, but expensive (an isinstance per item)
+        # [["a"], [["b"]]],  # not checked: expensive (an isinstance per item)
         # [True, b"a"], # TODO expensive too
     ],
 )
@@ -193,6 +262,19 @@ def test_bad_binary_array(input):
     tx = Transformer()
     with pytest.raises(psycopg.DataError):
         tx.get_dumper(input, PyFormat.BINARY).dump(input)
+
+
+@pytest.mark.skipif(_psycopg is None, reason="only checked in C")
+@pytest.mark.parametrize(
+    "input", [[["a"], [["b"]]], ["a", ["b"]], ["a", []], [None, ["a"]]]
+)
+def test_bad_binary_array_depth(input):
+    # A list deeper than the first item. In Python it fails too, but with
+    # whatever error the element dumper raises.
+    tx = Transformer()
+    tx.set_dumper_types([builtins["text"].array_oid], pq.Format.BINARY)
+    with pytest.raises(psycopg.DataError):
+        tx.dump_sequence([input], [PyFormat.BINARY])
 
 
 @pytest.mark.parametrize("input", [[[], [[]]], [[[]], []], [[], None]])
@@ -219,6 +301,41 @@ def test_dump_list_recursive(fmt_in):
     x.append([x])
     with pytest.raises(psycopg.DataError, match="recursive"):
         Transformer().get_dumper(x, fmt_in)
+
+
+def nest(obj: Any, levels: int) -> list[Any]:
+    for i in range(levels):
+        obj = [obj]
+    return obj  # type: ignore[no-any-return]
+
+
+@pytest.mark.parametrize("fmt", pq.Format)
+def test_dump_many_dims(fmt):
+    # More dimensions than Postgres takes: it's up to the server to refuse.
+    obj = nest(1, 20)
+    tx = Transformer()
+    tx.set_dumper_types([builtins["int4"].array_oid], fmt)
+    got = tx.dump_sequence([obj], [PyFormat.from_pq(fmt)])[0]
+    assert got is not None
+    if fmt == pq.Format.TEXT:
+        assert bytes(got) == b"{" * 20 + b"1" + b"}" * 20
+    else:
+        head = (20, 0, builtins["int4"].oid)
+        dims = (1, 1) * 20  # (length, lower bound) per dimension
+        item = (4, 1)  # (length, value)
+        want = b"".join(i.to_bytes(4, "big") for i in head + dims + item)
+        assert bytes(got) == want
+
+
+@pytest.mark.parametrize("fmt", pq.Format)
+def test_dump_recursive_known_oid(fmt):
+    # With a known oid the dumper doesn't look into the list before dumping
+    obj: list[Any] = []
+    obj.append(obj)
+    tx = Transformer()
+    tx.set_dumper_types([builtins["int4"].array_oid], fmt)
+    with pytest.raises(RecursionError):
+        tx.dump_sequence([obj], [PyFormat.from_pq(fmt)])
 
 
 @pytest.mark.parametrize("fmt_in", PyFormat)

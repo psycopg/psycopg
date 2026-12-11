@@ -50,69 +50,6 @@ class BaseListDumper(RecursiveDumper):
             sdclass = context.adapters.get_dumper_by_oid(self.element_oid, self.format)
             self.sub_dumper = sdclass(NoneType, context)
 
-    def _find_list_element(self, L: list[Any], format: PyFormat) -> Any:
-        """
-        Find the first non-null element of a possibly nested list
-        """
-        # Flattening the list in Python is slow: only do it if it is nested.
-        types = set(map(type, L))
-        if any(issubclass(t, list) for t in types):
-            items = list(self._flatiter(L, set()))
-            types = set(map(type, items))
-        elif NoneType in types:
-            items = [item for item in L if item is not None]
-            types.discard(NoneType)
-        else:
-            items = L
-
-        if not types:
-            return None
-
-        if len(types) == 1:
-            t, v = types.pop(), items[-1]
-        else:
-            # More than one type in the list. It might be still good, as long
-            # as they dump with the same oid (e.g. IPv4Network, IPv6Network).
-            values = {type(item): item for item in items}
-            dumpers = [self._tx.get_dumper(item, format) for item in values.values()]
-            if len({d.oid for d in dumpers}) == 1:
-                t, v = values.popitem()
-            else:
-                raise e.DataError(
-                    "cannot dump lists of mixed types;"
-                    f" got: {', '.join(sorted(t.__name__ for t in types))}"
-                )
-
-        # Checking for precise type. If the type is a subclass (e.g. Int4)
-        # we assume the user knows what type they are passing.
-        if t is not int:
-            return v
-
-        # If we got an int, let's see what is the biggest one in order to
-        # choose the smallest OID and allow Postgres to do the right cast.
-        imax: int = max(items)
-        imin: int = min(items)
-        if imin >= 0:
-            return imax
-        else:
-            return max(imax, -imin - 1)
-
-    def _flatiter(self, L: list[Any], seen: set[int]) -> Any:
-        if id(L) in seen:
-            raise e.DataError("cannot dump a recursive list")
-
-        seen.add(id(L))
-
-        for item in L:
-            if isinstance(item, list):
-                yield from self._flatiter(item, seen)
-            elif item is not None:
-                yield item
-
-        # The same list can appear more than once, as long as not in itself.
-        seen.discard(id(L))
-        return None
-
     def _get_base_type_info(self, base_oid: int) -> TypeInfo:
         """
         Return info about the base type.
@@ -126,6 +63,71 @@ class BaseListDumper(RecursiveDumper):
         return self._tx.adapters.types["text"]
 
 
+def _find_element_py(L: list[Any], tx: Transformer, format: PyFormat) -> Any:
+    """
+    Find the first non-null element of a possibly nested list
+    """
+    # Flattening the list in Python is slow: only do it if it is nested.
+    types = set(map(type, L))
+    if any(issubclass(t, list) for t in types):
+        items = list(_flatiter(L, set()))
+        types = set(map(type, items))
+    elif NoneType in types:
+        items = [item for item in L if item is not None]
+        types.discard(NoneType)
+    else:
+        items = L
+
+    if not types:
+        return None
+
+    if len(types) == 1:
+        t, v = types.pop(), items[-1]
+    else:
+        # More than one type in the list. It might be still good, as long
+        # as they dump with the same oid (e.g. IPv4Network, IPv6Network).
+        values = {type(item): item for item in items}
+        dumpers = [tx.get_dumper(item, format) for item in values.values()]
+        if len({d.oid for d in dumpers}) == 1:
+            t, v = values.popitem()
+        else:
+            raise e.DataError(
+                "cannot dump lists of mixed types;"
+                f" got: {', '.join(sorted(t.__name__ for t in types))}"
+            )
+
+    # Checking for precise type. If the type is a subclass (e.g. Int4)
+    # we assume the user knows what type they are passing.
+    if t is not int:
+        return v
+
+    # If we got an int, let's see what is the biggest one in order to
+    # choose the smallest OID and allow Postgres to do the right cast.
+    imax: int = max(items)
+    imin: int = min(items)
+    if imin >= 0:
+        return imax
+    else:
+        return max(imax, -imin - 1)
+
+
+def _flatiter(L: list[Any], seen: set[int]) -> Any:
+    if id(L) in seen:
+        raise e.DataError("cannot dump a recursive list")
+
+    seen.add(id(L))
+
+    for item in L:
+        if isinstance(item, list):
+            yield from _flatiter(item, seen)
+        elif item is not None:
+            yield item
+
+    # The same list can appear more than once, as long as not in itself.
+    seen.discard(id(L))
+    return None
+
+
 class ListDumper(BaseListDumper):
     delimiter = b","
 
@@ -133,7 +135,7 @@ class ListDumper(BaseListDumper):
         if self.oid:
             return self.cls
 
-        if (item := self._find_list_element(obj, format)) is None:
+        if (item := _find_element(obj, self._tx, format)) is None:
             return self.cls
 
         sd = self._tx.get_dumper(item, format)
@@ -144,7 +146,7 @@ class ListDumper(BaseListDumper):
         if self.oid:
             return self
 
-        if (item := self._find_list_element(obj, format)) is None:
+        if (item := _find_element(obj, self._tx, format)) is None:
             # Empty lists can only be dumped as text if the type is unknown.
             return self
 
@@ -163,50 +165,68 @@ class ListDumper(BaseListDumper):
 
         return dumper
 
-    # Double quotes and backslashes embedded in element values will be
-    # backslash-escaped.
-    _re_esc = re.compile(rb'(["\\])')
-
     def dump(self, obj: list[Any]) -> Buffer | None:
-        tokens: list[Buffer] = []
-        needs_quotes = _get_needs_quotes_regexp(self.delimiter).search
-        self._dump_list(obj, tokens, needs_quotes)
-        return b"".join(tokens)
+        return _dump_text(obj, self.sub_dumper, self.delimiter, self._tx)
 
-    def _dump_list(
-        self,
-        obj: list[Any],
-        tokens: list[Buffer],
-        needs_quotes: Callable[[Buffer], object],
-    ) -> None:
-        """
-        Append the tokens of the text representation of a list to *tokens*.
-        """
-        if not obj:
-            tokens.append(b"{}")
-            return
 
-        dump = self.sub_dumper.dump if self.sub_dumper else self._dump_item
-        delimiter = self.delimiter
-        tokens.append(b"{")
-        for item in obj:
-            if item is None:
-                tokens.append(b"NULL")
-            elif isinstance(item, list):
-                self._dump_list(item, tokens, needs_quotes)
-            elif (ad := dump(item)) is None:
+def _dump_text_py(
+    obj: list[Any], sub_dumper: Dumper | None, delimiter: bytes, tx: Transformer
+) -> Buffer:
+    """
+    Return the text representation of a list as Postgres array.
+
+    Dump the items with `!sub_dumper` if specified, otherwise look up a
+    dumper for each of them.
+    """
+    tokens: list[Buffer] = []
+    needs_quotes = _get_needs_quotes_regexp(delimiter).search
+    dump = sub_dumper.dump if sub_dumper else None
+    _dump_text_rec(obj, tokens, needs_quotes, dump, delimiter, tx)
+    return b"".join(tokens)
+
+
+# Double quotes and backslashes embedded in element values will be
+# backslash-escaped.
+_re_esc = re.compile(rb'(["\\])')
+
+
+def _dump_text_rec(
+    obj: list[Any],
+    tokens: list[Buffer],
+    needs_quotes: Callable[[Buffer], object],
+    dump: Callable[[Any], Buffer | None] | None,
+    delimiter: bytes,
+    tx: Transformer,
+) -> None:
+    """
+    Append the tokens of the text representation of a list to *tokens*.
+    """
+    if not obj:
+        tokens.append(b"{}")
+        return
+
+    tokens.append(b"{")
+    for item in obj:
+        if item is None:
+            tokens.append(b"NULL")
+        elif isinstance(item, list):
+            _dump_text_rec(item, tokens, needs_quotes, dump, delimiter, tx)
+        else:
+            if dump:
+                ad = dump(item)
+            else:
+                ad = tx.get_dumper(item, PY_TEXT).dump(item)
+
+            if ad is None:
                 tokens.append(b"NULL")
             else:
                 if needs_quotes(ad):
-                    ad = b'"' + self._re_esc.sub(rb"\\\1", ad) + b'"'
+                    ad = b'"' + _re_esc.sub(rb"\\\1", ad) + b'"'
                 tokens.append(ad)
 
-            tokens.append(delimiter)
+        tokens.append(delimiter)
 
-        tokens[-1] = b"}"
-
-    def _dump_item(self, item: Any) -> Buffer | None:
-        return self._tx.get_dumper(item, PY_TEXT).dump(item)
+    tokens[-1] = b"}"
 
 
 @cache
@@ -241,7 +261,7 @@ class ListBinaryDumper(BaseListDumper):
         if self.oid:
             return self.cls
 
-        if (item := self._find_list_element(obj, format)) is None:
+        if (item := _find_element(obj, self._tx, format)) is None:
             return (self.cls,)
 
         sd = self._tx.get_dumper(item, format)
@@ -252,7 +272,7 @@ class ListBinaryDumper(BaseListDumper):
         if self.oid:
             return self
 
-        if (item := self._find_list_element(obj, format)) is None:
+        if (item := _find_element(obj, self._tx, format)) is None:
             return ListDumper(self.cls, self._tx)
 
         sd = self._tx.get_dumper(item, format.from_pq(self.format))
@@ -264,60 +284,84 @@ class ListBinaryDumper(BaseListDumper):
         return dumper
 
     def dump(self, obj: list[Any]) -> Buffer | None:
-        # Postgres won't take unknown for element oid: fall back on text
-        sub_oid = self.sub_dumper and self.sub_dumper.oid or TEXT_OID
+        return _dump_binary(obj, self.cls, self.sub_dumper)
 
-        if not obj:
-            return _pack_head(0, 0, sub_oid)
 
-        data: list[Buffer] = [b"", b""]  # placeholders to avoid a resize
-        dims: list[int] = []
-        self._calc_dims(obj, dims)
-        hasnull = self._dump_list(obj, 0, dims, data)
+def _dump_binary_py(
+    obj: list[Any], cls: type[list[Any]], sub_dumper: Dumper | None
+) -> Buffer:
+    """
+    Return the binary representation of a list as Postgres array.
 
-        if not dims[-1]:
-            return _pack_head(0, 0, sub_oid)
+    Nested lists are recognised as instances of `!cls`. The `!sub_dumper` can
+    be omitted only if the list contains no item to dump.
+    """
+    # Postgres won't take unknown for element oid: fall back on text
+    sub_oid = sub_dumper and sub_dumper.oid or TEXT_OID
 
-        data[0] = _pack_head(len(dims), hasnull, sub_oid)
-        data[1] = b"".join(_pack_dim(dim, 1) for dim in dims)
-        return b"".join(data)
+    if not obj:
+        return _pack_head(0, 0, sub_oid)
 
-    def _calc_dims(self, L: list[Any], dims: list[int]) -> None:
-        if isinstance(L, self.cls):
-            dims.append(len(L))
-            if L:
-                self._calc_dims(L[0], dims)
+    data: list[Buffer] = [b"", b""]  # placeholders to avoid a resize
+    dims: list[int] = []
+    _calc_dims(obj, cls, dims)
+    hasnull = _dump_binary_rec(obj, cls, sub_dumper, 0, dims, data)
 
-    def _dump_list(
-        self, L: list[Any], dim: int, dims: list[int], data: list[Buffer]
-    ) -> int:
-        """
-        Append the dumped items of a list to *data*.
+    if not dims[-1]:
+        return _pack_head(0, 0, sub_oid)
 
-        Return 1 if any item is null, else 0.
-        """
-        if len(L) != dims[dim]:
-            raise e.DataError("nested lists have inconsistent lengths")
+    data[0] = _pack_head(len(dims), hasnull, sub_oid)
+    data[1] = b"".join(_pack_dim(dim, 1) for dim in dims)
+    return b"".join(data)
 
-        hasnull = 0
-        if dim == len(dims) - 1:
-            for item in L:
-                if item is not None:
-                    # If we get here, the sub_dumper must have been set
-                    item = self.sub_dumper.dump(item)  # type: ignore[union-attr]
-                if item is not None:
-                    data.append(pack_len(len(item)))
-                    data.append(item)
-                else:
-                    hasnull = 1
-                    data.append(ARRAY_NULL)
-        else:
-            for item in L:
-                if not isinstance(item, self.cls):
-                    raise e.DataError("nested lists have inconsistent depths")
-                hasnull |= self._dump_list(item, dim + 1, dims, data)  # type: ignore
 
-        return hasnull
+def _calc_dims(L: list[Any], cls: type[list[Any]], dims: list[int]) -> None:
+    if isinstance(L, cls):
+        dims.append(len(L))
+        if L:
+            _calc_dims(L[0], cls, dims)
+
+
+def _dump_binary_rec(
+    L: list[Any],
+    cls: type[list[Any]],
+    sub_dumper: Dumper | None,
+    dim: int,
+    dims: list[int],
+    data: list[Buffer],
+) -> int:
+    """
+    Append the dumped items of a list to *data*.
+
+    Return 1 if any item is null, else 0.
+    """
+    if len(L) != dims[dim]:
+        raise e.DataError("nested lists have inconsistent lengths")
+
+    hasnull = 0
+    if dim == len(dims) - 1:
+        for item in L:
+            if item is not None:
+                # A nested list here means inconsistent depths, but checking
+                # every item is expensive: don't bother, the element dumper
+                # will fail on it. The C implementation does check.
+                # if isinstance(item, cls):
+                #     raise e.DataError("nested lists have inconsistent depths")
+                # If we get here, the sub_dumper must have been set
+                item = sub_dumper.dump(item)  # type: ignore[union-attr]
+            if item is not None:
+                data.append(pack_len(len(item)))
+                data.append(item)
+            else:
+                hasnull = 1
+                data.append(ARRAY_NULL)
+    else:
+        for item in L:
+            if not isinstance(item, cls):
+                raise e.DataError("nested lists have inconsistent depths")
+            hasnull |= _dump_binary_rec(item, cls, sub_dumper, dim + 1, dims, data)
+
+    return hasnull
 
 
 class ArrayLoader(RecursiveLoader):
@@ -504,3 +548,18 @@ def _load_binary(data: Buffer, tx: Transformer) -> list[Any]:
         out = [out[i : i + dim] for i in range(0, len(out), dim)]
 
     return out
+
+
+_find_element: Callable[[list[Any], Transformer, PyFormat], Any]
+_dump_text: Callable[[list[Any], "Dumper | None", bytes, Transformer], Buffer]
+_dump_binary: Callable[[list[Any], "type[list[Any]]", "Dumper | None"], Buffer]
+
+# Override functions with fast versions if available
+if _psycopg:
+    _find_element = _psycopg.array_find_element
+    _dump_text = _psycopg.array_dump_text
+    _dump_binary = _psycopg.array_dump_binary
+else:
+    _find_element = _find_element_py
+    _dump_text = _dump_text_py
+    _dump_binary = _dump_binary_py
