@@ -378,6 +378,7 @@ cdef extern from "libpq-fe.h":
     int PQexitPipelineMode(PGconn *conn) noexcept nogil
     int PQpipelineSync(PGconn *conn) noexcept nogil
     int PQsendFlushRequest(PGconn *conn) noexcept nogil
+    int PQsendPipelineSync(PGconn *conn) noexcept nogil
 
 cdef extern from *:
     """
@@ -427,6 +428,7 @@ typedef struct pg_cancel_conn PGcancelConn;
 #define PQcancelReset(cancelConn) 0
 #define PQcancelFinish(cancelConn) 0
 #define PQsetChunkedRowsMode(conn, chunkSize) 0
+#define PQsendPipelineSync(conn) 0
 #endif
 
 #if PG_VERSION_NUM < 180000
