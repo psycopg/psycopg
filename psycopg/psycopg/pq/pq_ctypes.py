@@ -30,7 +30,8 @@ from . import _pq_ctypes as impl
 from .. import errors as e
 from .misc import ConninfoOption, PGnotify, PGresAttDesc, _clean_error_message
 from .misc import connection_summary
-from ._enums import AuthData, ConnStatus, ExecStatus, Format, PollingStatus, Trace
+from ._enums import AuthData, ConnStatus, ContextVisibility, ErrorVerbosity, ExecStatus
+from ._enums import Format, PollingStatus, Trace
 from .._encodings import pg2pyenc
 
 if TYPE_CHECKING:
@@ -1203,6 +1204,34 @@ class PGconn:
         else:
             return nbytes, memoryview(b"")
 
+    def set_error_verbosity(self, verbosity: ErrorVerbosity) -> ErrorVerbosity:
+        """Set the verbosity of the error messages returned by the connection.
+
+        :param verbosity: the verbosity to use.
+        :return: the previous verbosity.
+        :raises ~psycopg.OperationalError: if the connection is closed.
+
+        See :pq:`PQsetErrorVerbosity()` for details.
+        """
+        self._ensure_pgconn()
+        rv = impl.PQsetErrorVerbosity(self._pgconn_ptr, verbosity)
+        return ErrorVerbosity(rv)
+
+    def set_error_context_visibility(
+        self, visibility: ContextVisibility
+    ) -> ContextVisibility:
+        """Set when the context field is included in the error messages.
+
+        :param visibility: when to include the context field.
+        :return: the previous visibility.
+        :raises ~psycopg.OperationalError: if the connection is closed.
+
+        See :pq:`PQsetErrorContextVisibility()` for details.
+        """
+        self._ensure_pgconn()
+        rv = impl.PQsetErrorContextVisibility(self._pgconn_ptr, visibility)
+        return ContextVisibility(rv)
+
     def trace(self, fileno: int) -> None:
         """
         Enable tracing of the client/server communication to a file stream.
@@ -1447,6 +1476,25 @@ class PGresult:
         See :pq:`PQresultErrorField()` for details.
         """
         return impl.PQresultErrorField(self._pgresult_ptr, fieldcode)
+
+    def verbose_error_message(
+        self, verbosity: ErrorVerbosity, context: ContextVisibility
+    ) -> bytes:
+        """Return the error message of the result, formatted as requested.
+
+        :param verbosity: the verbosity of the message.
+        :param context: when to include the context field.
+
+        If the result is not an error, the message says so.
+
+        See :pq:`PQresultVerboseErrorMessage()` for details.
+        """
+        out = impl.PQresultVerboseErrorMessage(self._pgresult_ptr, verbosity, context)
+        if not out:
+            raise MemoryError("couldn't allocate the error message")
+        rv = string_at(out)
+        impl.PQfreemem(out)
+        return rv
 
     @property
     def ntuples(self) -> int:

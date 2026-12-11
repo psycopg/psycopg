@@ -73,6 +73,48 @@ def test_error_field(pgconn):
     assert res.error_field(pq.DiagnosticField.MESSAGE_PRIMARY) is None
 
 
+@pytest.mark.crdb_skip("do")
+def test_verbose_error_message(pgconn):
+    res = pgconn.exec_(b"do $$ begin perform 1 / 0; end $$")
+    assert res.status == pq.ExecStatus.FATAL_ERROR
+
+    msg = res.verbose_error_message(pq.ErrorVerbosity.TERSE, pq.ContextVisibility.NEVER)
+    assert b"division by zero" in msg
+    assert b"22012" not in msg
+    assert b"CONTEXT" not in msg
+
+    msg = res.verbose_error_message(
+        pq.ErrorVerbosity.VERBOSE, pq.ContextVisibility.ERRORS
+    )
+    assert b"division by zero" in msg
+    assert b"22012" in msg
+    assert b"CONTEXT" in msg
+
+
+@pytest.mark.libpq(">= 12")
+@pytest.mark.crdb("skip", reason="error verbosity")
+def test_verbose_error_message_sqlstate(pgconn):
+    res = pgconn.exec_(b"select 1 / 0")
+    msg = res.verbose_error_message(
+        pq.ErrorVerbosity.SQLSTATE, pq.ContextVisibility.NEVER
+    )
+    assert b"22012" in msg
+    assert b"division by zero" not in msg
+
+
+def test_verbose_error_message_no_error(pgconn):
+    res = pgconn.exec_(b"select 1")
+    msg = res.verbose_error_message(
+        pq.ErrorVerbosity.DEFAULT, pq.ContextVisibility.ERRORS
+    )
+    assert b"not an error" in msg
+    res.clear()
+    msg = res.verbose_error_message(
+        pq.ErrorVerbosity.DEFAULT, pq.ContextVisibility.ERRORS
+    )
+    assert b"not an error" in msg
+
+
 @pytest.mark.parametrize("n", range(4))
 def test_ntuples(pgconn, n):
     res = pgconn.exec_params(b"select generate_series(1, $1)", [str(n).encode("ascii")])

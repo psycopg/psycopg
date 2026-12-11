@@ -29,7 +29,7 @@ from cpython.memoryview cimport PyMemoryView_FromObject
 import sys
 
 from psycopg.pq import Format as PqFormat
-from psycopg.pq import Trace, version_pretty
+from psycopg.pq import ContextVisibility, ErrorVerbosity, Trace, version_pretty
 from psycopg.pq.misc import PGnotify, _clean_error_message, connection_summary
 from psycopg.pq._enums import ExecStatus
 from psycopg._encodings import pg2pyenc
@@ -754,6 +754,30 @@ cdef class PGconn:
             return nbytes, data
         else:
             return nbytes, b""  # won't parse it, doesn't really be memoryview
+
+    def set_error_verbosity(self, verbosity: ErrorVerbosity) -> ErrorVerbosity:
+        cdef libpq.PGVerbosity v = verbosity
+        cdef libpq.PGVerbosity rv
+        cdef libpq.PGconn *pgconn_ptr
+        with cython.critical_section(self):
+            if (pgconn_ptr := self._pgconn_ptr) is not NULL:
+                rv = libpq.PQsetErrorVerbosity(pgconn_ptr, v)
+        if pgconn_ptr is NULL:
+            raise e.OperationalError("the connection is closed")
+        return ErrorVerbosity(rv)
+
+    def set_error_context_visibility(
+        self, visibility: ContextVisibility
+    ) -> ContextVisibility:
+        cdef libpq.PGContextVisibility v = visibility
+        cdef libpq.PGContextVisibility rv
+        cdef libpq.PGconn *pgconn_ptr
+        with cython.critical_section(self):
+            if (pgconn_ptr := self._pgconn_ptr) is not NULL:
+                rv = libpq.PQsetErrorContextVisibility(pgconn_ptr, v)
+        if pgconn_ptr is NULL:
+            raise e.OperationalError("the connection is closed")
+        return ContextVisibility(rv)
 
     def trace(self, fileno: int) -> None:
         if sys.platform != "linux":

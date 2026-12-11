@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Protocol, Self, TypeAlias, Union
 from collections.abc import Callable, Sequence
 
-from ._enums import Format, Trace
+from ._enums import ContextVisibility, ErrorVerbosity, Format, Trace
 
 if TYPE_CHECKING:
     from .misc import ConninfoOption, PGnotify, PGresAttDesc
@@ -219,6 +219,12 @@ class PGconn(Protocol):
 
     def get_copy_data(self, async_: int) -> tuple[int, memoryview]: ...
 
+    def set_error_verbosity(self, verbosity: ErrorVerbosity) -> ErrorVerbosity: ...
+
+    def set_error_context_visibility(
+        self, visibility: ContextVisibility
+    ) -> ContextVisibility: ...
+
     def trace(self, fileno: int) -> None: ...
 
     def set_trace_flags(self, flags: Trace) -> None: ...
@@ -257,6 +263,10 @@ class PGresult(Protocol):
     def get_error_message(self, encoding: str = ...) -> str: ...
 
     def error_field(self, fieldcode: int) -> bytes | None: ...
+
+    def verbose_error_message(
+        self, verbosity: ErrorVerbosity, context: ContextVisibility
+    ) -> bytes: ...
 
     @property
     def ntuples(self) -> int: ...

@@ -137,6 +137,14 @@ than the one loaded (see `version()`).
     .. autoattribute:: options
     .. autoattribute:: error_message
     .. automethod:: get_error_message
+    .. automethod:: set_error_verbosity
+
+        .. versionadded:: 3.4
+
+    .. automethod:: set_error_context_visibility
+
+        .. versionadded:: 3.4
+
     .. autoattribute:: protocol_version
     .. autoattribute:: full_protocol_version
 
@@ -276,6 +284,9 @@ than the one loaded (see `version()`).
     .. autoattribute:: error_message
     .. automethod:: get_error_message
     .. automethod:: error_field
+    .. automethod:: verbose_error_message
+
+        .. versionadded:: 3.4
 
     .. rubric:: Retrieving query results
 
@@ -535,3 +546,20 @@ Enumerations
     .. seealso:: The `PGauthData`__ libpq enum.
 
         .. __: https://www.postgresql.org/docs/current/libpq-oauth.html#LIBPQ-OAUTH-AUTHDATA-HOOKS-TYPES
+
+
+.. autoclass:: ErrorVerbosity
+    :members:
+
+    .. versionadded:: 3.4
+
+    .. seealso:: :pq:`PQsetErrorVerbosity` for a description of these values.
+
+
+.. autoclass:: ContextVisibility
+    :members:
+
+    .. versionadded:: 3.4
+
+    .. seealso:: :pq:`PQsetErrorContextVisibility` for a description of these
+        values.
