@@ -19,9 +19,9 @@ from . import _auth, abc
 from .misc import ConninfoOption, PGnotify, PGresAttDesc, error_message, version_pretty
 from ._auth import AuthDataRequest, OAuthBearerRequest, OAuthBearerRequestV2
 from ._auth import PromptOAuthDevice, get_auth_data_hook, set_auth_data_hook
-from ._enums import AuthData, ConnStatus, CopyResultFlag, DiagnosticField, ExecStatus
-from ._enums import Format, Ping, PipelineStatus, PollingStatus, Trace
-from ._enums import TransactionStatus
+from ._enums import AuthData, ConnStatus, ContextVisibility, CopyResultFlag
+from ._enums import DiagnosticField, ErrorVerbosity, ExecStatus, Format, Ping
+from ._enums import PipelineStatus, PollingStatus, Trace, TransactionStatus
 
 logger = logging.getLogger(__name__)
 
@@ -128,6 +128,8 @@ __all__ = (
     "Format",
     "Trace",
     "CopyResultFlag",
+    "ErrorVerbosity",
+    "ContextVisibility",
     "PGconn",
     "PGnotify",
     "Conninfo",

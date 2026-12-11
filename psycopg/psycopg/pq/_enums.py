@@ -346,3 +346,35 @@ class CopyResultFlag(IntFlag):
 
     NOTICEHOOKS = 0x08
     """Copy the notice hooks."""
+
+
+class ErrorVerbosity(IntEnum):
+    """
+    Enum representing the verbosity of the error messages.
+    """
+
+    __module__ = "psycopg.pq"
+
+    TERSE = 0
+    """Only severity, primary text, and position."""
+    DEFAULT = 1
+    """Also detail, hint, or context fields."""
+    VERBOSE = 2
+    """All the available fields."""
+    SQLSTATE = 3
+    """Only the error severity and the SQLSTATE error code (libpq >= 12)."""
+
+
+class ContextVisibility(IntEnum):
+    """
+    Enum representing when to include the context field in error messages.
+    """
+
+    __module__ = "psycopg.pq"
+
+    NEVER = 0
+    """Never include the context field."""
+    ERRORS = 1
+    """Include the context field in errors, but not in notices or warnings."""
+    ALWAYS = 2
+    """Always include the context field."""
