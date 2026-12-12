@@ -307,3 +307,21 @@ def test_bytea_array(conn, fmt_in, fmt_out):
     a = [bytes(range(0, 256))]
     (res,) = cur.execute(f"select %{fmt_in.value}::bytea[]", (a,)).fetchone()
     assert res == a
+
+
+@pytest.mark.parametrize("bytea_output", ["hex", "escape"])
+def test_load_bytea_output(conn, bytea_output):
+    conn.execute(f"set bytea_output to {bytea_output}")
+    cur = conn.cursor(binary=False)
+    for val in [b"", b"a", bytes(range(256))]:
+        cur.execute("select %b::bytea", (val,))
+        assert cur.fetchone()[0] == val
+
+
+@pytest.mark.parametrize("bytea_output", ["hex", "escape"])
+def test_load_bytea_array_output(conn, bytea_output):
+    conn.execute(f"set bytea_output to {bytea_output}")
+    cur = conn.cursor(binary=False)
+    val = [b"", b"a", None, bytes(range(256)), b"b"]
+    cur.execute("select %b::bytea[]", (val,))
+    assert cur.fetchone()[0] == val

@@ -290,6 +290,12 @@ cdef class ByteaLoader(CLoader):
     format = PQ_TEXT
 
     cdef object cload(self, const char *data, size_t length):
+        # PQunescapeBytea needs a NUL-terminated string: array elements aren't
+        cdef bytes tmp
+        if data[length] != b'\0':
+            tmp = data[:length]
+            data = tmp
+
         cdef size_t len_out
         cdef unsigned char *out = libpq.PQunescapeBytea(
             <const unsigned char *>data, &len_out)
