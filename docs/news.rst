@@ -35,10 +35,7 @@ Psycopg 3.4.0 (unreleased)
 
 .. rubric:: Other changes
 
-- Add `connecting_class()`, `pq.AuthDataRequest`,
-  `pq.OAuthBearerRequest`, `pq.OAuthBearerRequestV2`, `pq.PromptOAuthDevice`,
-  `pq.AuthData`, `pq.get_auth_data_hook()`, `Capabilities.has_oauth_hook()`,
-  `Capabilities.has_oauth_hook_v2()`.
+- Add several missing libpq functions (:ticket:`#1500`).
 - List dumping to arrays ported to C, resulting in 3 to 20x speedup
   (:ticket:`#1539`).
 - Drop support for Python 3.10 (:ticket:`#1546`).
