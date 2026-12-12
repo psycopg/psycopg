@@ -172,6 +172,14 @@ def test_load_after_close_encoding(conn, fmt_out):
     assert cur.fetchone()[0] == ["\u00e0\u00e8\u00e9"]
 
 
+@pytest.mark.parametrize("fmt_out", pq.Format)
+def test_load_bytea_escape(conn, fmt_out):
+    conn.execute("set bytea_output to escape")
+    cur = conn.cursor(binary=fmt_out)
+    cur.execute("select %s::bytea[]", ([b"", b"a"],))
+    assert cur.fetchone()[0] == [b"", b"a"]
+
+
 @pytest.mark.parametrize("fmt_in", PyFormat)
 @pytest.mark.parametrize("fmt_out", pq.Format)
 def test_all_chars(conn, fmt_in, fmt_out):

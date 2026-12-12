@@ -53,6 +53,8 @@ Psycopg 3.3.11 (unreleased)
   (:ticket:`#1550`).
 - Fix dumping `~types.numeric.IntNumeric` as :sql:`numeric` in binary format
   (:ticket:`#1553`).
+- Fix loading :sql:`bytea` arrays in text format with ``bytea_output`` set
+  to ``escape`` in the C implementation (:ticket:`#1555`).
 
 
 Current release
