@@ -175,6 +175,7 @@ def test_subclass_dumper(conn):
 
 
 @pytest.mark.slow
+@pytest.mark.free_threading
 def test_dumper_by_name_concurrent():
     # A dumper registered by class name is cached by class on first use.
     class MyStrDumper(StrDumper):

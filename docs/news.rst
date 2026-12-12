@@ -35,6 +35,8 @@ Psycopg 3.4.0 (unreleased)
 
 .. rubric:: Other changes
 
+- Fix registering adapters and types from several threads at the same time,
+  which might lose some of them (:ticket:`#1095`).
 - Add several missing libpq functions (:ticket:`#1500`).
 - List dumping to arrays ported to C, resulting in 3 to 20x speedup
   (:ticket:`#1539`).

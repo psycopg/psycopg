@@ -6,6 +6,7 @@ Mapping from types/oids to Dumpers/Loaders
 
 from __future__ import annotations
 
+import threading
 from typing import TYPE_CHECKING, Any, cast
 from collections.abc import Callable
 
@@ -73,22 +74,36 @@ class AdaptersMap:
     _register_loader_callback: Callable[[int, type[Loader]], None] | None = None
 
     def __init__(
-        self, template: AdaptersMap | None = None, types: TypesRegistry | None = None
+        self,
+        template: AdaptersMap | None = None,
+        types: TypesRegistry | None = None,
+        *,
+        _own_lock: bool = True,
     ):
+        # Serialize the changes to the map. Lookups are not locked.
+        # A map not shared among threads (the one of a cursor) can use the
+        # lock of its template instead of having its own.
+        self._lock: threading.Lock
+        if template and not _own_lock:
+            self._lock = template._lock
+        else:
+            self._lock = threading.Lock()
+
         if template:
-            self._dumpers = template._dumpers.copy()
-            self._own_dumpers = _dumpers_shared.copy()
-            template._own_dumpers = _dumpers_shared.copy()
+            with template._lock:
+                self._dumpers = template._dumpers.copy()
+                self._own_dumpers = _dumpers_shared.copy()
+                template._own_dumpers = _dumpers_shared.copy()
 
-            self._dumpers_by_oid = template._dumpers_by_oid[:]
-            self._own_dumpers_by_oid = [False, False]
-            template._own_dumpers_by_oid = [False, False]
+                self._dumpers_by_oid = template._dumpers_by_oid[:]
+                self._own_dumpers_by_oid = [False, False]
+                template._own_dumpers_by_oid = [False, False]
 
-            self._loaders = template._loaders[:]
-            self._own_loaders = [False, False]
-            template._own_loaders = [False, False]
+                self._loaders = template._loaders[:]
+                self._own_loaders = [False, False]
+                template._own_loaders = [False, False]
 
-            self.types = TypesRegistry(template.types)
+            self.types = TypesRegistry(template.types, _own_lock=_own_lock)
 
         else:
             self._dumpers = {fmt: {} for fmt in PyFormat}
@@ -142,33 +157,34 @@ class AdaptersMap:
         if _psycopg:
             dumper = self._get_optimised(dumper)
 
-        # Register the dumper both as its format and as auto
-        # so that the last dumper registered is used in auto (%s) format
-        if cls:
-            for fmt in (PyFormat.from_pq(dumper.format), PyFormat.AUTO):
-                if not self._own_dumpers[fmt]:
-                    self._dumpers[fmt] = self._dumpers[fmt].copy()
-                    self._own_dumpers[fmt] = True
+        with self._lock:
+            # Register the dumper both as its format and as auto
+            # so that the last dumper registered is used in auto (%s) format
+            if cls:
+                for fmt in (PyFormat.from_pq(dumper.format), PyFormat.AUTO):
+                    if not self._own_dumpers[fmt]:
+                        self._dumpers[fmt] = self._dumpers[fmt].copy()
+                        self._own_dumpers[fmt] = True
 
-                dmap = self._dumpers[fmt]
-                if isinstance(cls, str):
-                    # Drop the classes with this name already in the map, which
-                    # would be found before the name on lookup.
-                    for k in [k for k in dmap if isinstance(k, type)]:
-                        if f"{k.__module__}.{k.__qualname__}" == cls:
-                            del dmap[k]
+                    dmap = self._dumpers[fmt]
+                    if isinstance(cls, str):
+                        # Drop the classes with this name already in the map,
+                        # which would be found before the name on lookup.
+                        for k in [k for k in dmap if isinstance(k, type)]:
+                            if f"{k.__module__}.{k.__qualname__}" == cls:
+                                del dmap[k]
 
-                dmap[cls] = dumper
+                    dmap[cls] = dumper
 
-        # Register the dumper by oid, if the oid of the dumper is fixed
-        if dumper.oid:
-            if not self._own_dumpers_by_oid[dumper.format]:
-                self._dumpers_by_oid[dumper.format] = self._dumpers_by_oid[
-                    dumper.format
-                ].copy()
-                self._own_dumpers_by_oid[dumper.format] = True
+            # Register the dumper by oid, if the oid of the dumper is fixed
+            if dumper.oid:
+                if not self._own_dumpers_by_oid[dumper.format]:
+                    self._dumpers_by_oid[dumper.format] = self._dumpers_by_oid[
+                        dumper.format
+                    ].copy()
+                    self._own_dumpers_by_oid[dumper.format] = True
 
-            self._dumpers_by_oid[dumper.format][dumper.oid] = dumper
+                self._dumpers_by_oid[dumper.format][dumper.oid] = dumper
 
     def register_loader(self, oid: int | str, loader: type[Loader]) -> None:
         """
@@ -189,11 +205,13 @@ class AdaptersMap:
         if _psycopg:
             loader = self._get_optimised(loader)
 
-        if not self._own_loaders[(fmt := loader.format)]:
-            self._loaders[fmt] = self._loaders[fmt].copy()
-            self._own_loaders[fmt] = True
+        with self._lock:
+            if not self._own_loaders[(fmt := loader.format)]:
+                self._loaders[fmt] = self._loaders[fmt].copy()
+                self._own_loaders[fmt] = True
 
-        self._loaders[fmt][oid] = loader
+            self._loaders[fmt][oid] = loader
+
         if self._register_loader_callback:
             self._register_loader_callback(oid, loader)
 
@@ -227,11 +245,19 @@ class AdaptersMap:
 
             # If the adapter is not found, look for its name as a string
             fqn = scls.__module__ + "." + scls.__qualname__
-            if (d := dmap.get(fqn)) is not None:
-                # Cache the dumper by class. Don't remove the class name:
-                # another thread might be looking it up.
-                dmap[scls] = d
-                return d
+            if fqn in dmap:
+                # Cache the dumper by class. Look it up again holding the
+                # lock, in case someone is registering a dumper. Don't remove
+                # the class name: another thread might be looking it up. The
+                # map might be shared with other objects: it is fine, because
+                # the entry added is valid for them too.
+                with self._lock:
+                    dmap = self._dumpers[format]
+                    if (d := dmap.get(scls)) is None:
+                        if (d := dmap.get(fqn)) is not None:
+                            dmap[scls] = d
+                if d is not None:
+                    return d
 
         format = PyFormat(format)
         raise e.ProgrammingError(
