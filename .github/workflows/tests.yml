@@ -141,6 +141,12 @@ jobs:
           echo "UBSAN_OPTIONS=halt_on_error=1" >> $GITHUB_ENV
           echo "PYTEST_ADDOPTS=-v" >> $GITHUB_ENV
 
+      - name: Don't retry failed tests on free-threaded Python
+        # A failure there might be a race condition, not a flakey test.
+        if: ${{ endsWith(matrix.python, 't') }}
+        run: |
+          echo "NO_RETRY=1" >> $GITHUB_ENV
+
       - name: Install Python packages
         run: pip install $DEPS
 
