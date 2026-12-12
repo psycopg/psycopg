@@ -396,10 +396,13 @@ def array_find_element(obj, tx, format):
                 return max(state.imax, -(state.imin + 1))
 
     global _find_element_py
-    if _find_element_py is None:
+    with _init_lock:
+        f = _find_element_py
+    if f is None:
         from psycopg.types.array import _find_element_py as f
-        _find_element_py = f
-    return _find_element_py(obj, tx, format)
+        with _init_lock:
+            _find_element_py = f
+    return f(obj, tx, format)
 
 
 cdef int _array_find_element_rec(
