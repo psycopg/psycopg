@@ -6,9 +6,11 @@ import asyncio
 import operator
 import selectors
 import sysconfig
+import threading
 from typing import Any
 from contextlib import contextmanager
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -205,3 +207,19 @@ def skip_free_threaded(reason="unsafe under the free-threaded build"):
         sysconfig.get_config_var("Py_GIL_DISABLED"),
         reason=reason,
     )
+
+
+def run_threads(f, nthreads=8):
+    """Run f(i) in `nthreads` threads starting together. Return the results.
+
+    Raise the exception of the first thread failing, if any.
+    """
+    barrier = threading.Barrier(nthreads)
+
+    def worker(i):
+        barrier.wait()
+        return f(i)
+
+    with ThreadPoolExecutor(max_workers=nthreads) as tpe:
+        futures = [tpe.submit(worker, i) for i in range(nthreads)]
+        return [f.result() for f in futures]

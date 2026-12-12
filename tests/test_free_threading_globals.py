@@ -8,7 +8,6 @@ types registry, several caches, the lazily initialised globals.
 import sys
 import threading
 import subprocess as sp
-from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -18,26 +17,15 @@ from psycopg.adapt import AdaptersMap, Dumper, Loader, PyFormat
 from psycopg.types import TypeInfo
 from psycopg.types.string import StrDumper, TextLoader
 
+from .utils import run_threads
+
 pytestmark = pytest.mark.free_threading
 
-NTHREADS = 8
+NTHREADS = 8  # default of run_threads()
 
 # Oids not used by any type
 OID = 1_000_000
 ARRAY_OID = 2_000_000
-
-
-def run_threads(f, nthreads=NTHREADS):
-    """Run f(i) in `nthreads` threads starting together. Return the results."""
-    barrier = threading.Barrier(nthreads)
-
-    def worker(i):
-        barrier.wait()
-        return f(i)
-
-    with ThreadPoolExecutor(max_workers=nthreads) as tpe:
-        futures = [tpe.submit(worker, i) for i in range(nthreads)]
-        return [f.result() for f in futures]
 
 
 # Cold start

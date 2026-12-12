@@ -10,6 +10,7 @@ import pytest
 
 import psycopg
 
+from .utils import run_threads
 from ._test_connection import testctx  # noqa: F401  # fixture
 
 pytestmark = pytest.mark.free_threading
@@ -270,3 +271,213 @@ def test_connection_close_race_condition(dsn):
 
     for error_message in error_messages:
         assert error_message in (b"", b"connection pointer is NULL\n")
+
+
+# More uses of the same connection from several threads
+
+
+@pytest.mark.slow
+@pytest.mark.crdb_skip("cancel")
+@pytest.mark.parametrize("method", ["cancel", "cancel_safe"])
+def test_cancel_from_other_threads(conn, method):
+    conn.autocommit = True
+    nthreads = 8
+
+    def work(i):
+        if i == 0:
+            with pytest.raises(psycopg.errors.QueryCanceled):
+                conn.execute("select pg_sleep(10)")
+        else:
+            # Wait for the query to start, then everyone tries to cancel.
+            time.sleep(0.2 + i / 100)
+            getattr(conn, method)()
+
+    for _ in range(3):
+        t0 = time.time()
+        run_threads(work, nthreads)
+        assert time.time() - t0 < 5
+        # Depending on the timing, the cancel requests which didn't find
+        # a query to cancel might cancel this one.
+        for _ in range(nthreads):
+            try:
+                assert conn.execute("select 1").fetchone() == (1,)
+            except psycopg.errors.QueryCanceled:
+                continue
+            else:
+                break
+        else:
+            pytest.fail("connection not working anymore")
+
+
+@pytest.mark.slow
+@pytest.mark.crdb_skip("notify")
+def test_notify_handlers_concurrent(conn_cls, conn, dsn):
+    # Notifications are received by any thread running a query, and they
+    # shouldn't get lost or duplicated.
+    nthreads = 8
+    nnotifies = 200
+    conn.autocommit = True
+    conn.execute("listen foo")
+
+    received = []
+    lock = threading.Lock()
+
+    def handler(n):
+        with lock:
+            received.append(int(n.payload))
+
+    conn.add_notify_handler(handler)
+    done = threading.Event()
+
+    def work(i):
+        if i == 0:
+            try:
+                with conn_cls.connect(dsn, autocommit=True) as nconn:
+                    for n in range(nnotifies):
+                        nconn.execute("select pg_notify('foo', %s)", [str(n)])
+            finally:
+                done.set()
+        else:
+            while not done.is_set():
+                conn.execute("select 1")
+
+    run_threads(work, nthreads)
+    conn.execute("select 1")
+    assert sorted(received) == list(range(nnotifies))
+
+
+@pytest.mark.slow
+@pytest.mark.crdb_skip("notify")
+def test_notifies_generator_while_querying(conn_cls, conn, dsn):
+    # The generator owns the connection: the other threads wait for it.
+    nthreads = 8
+    nnotifies = 50
+    conn.autocommit = True
+    conn.execute("listen foo")
+    listening = threading.Event()
+
+    def work(i):
+        if i == 0:
+            rv = []
+            gen = conn.notifies(timeout=5, stop_after=nnotifies)
+            for n in gen:
+                # The generator takes the lock at the first iteration
+                listening.set()
+                rv.append(int(n.payload))
+            return rv
+        elif i == 1:
+            with conn_cls.connect(dsn, autocommit=True) as nconn:
+                nconn.execute("select pg_notify('foo', '0')")
+                listening.wait(5)
+                for n in range(1, nnotifies):
+                    nconn.execute("select pg_notify('foo', %s)", [str(n)])
+        else:
+            listening.wait(5)
+            for n in range(10):
+                assert conn.execute("select %s::int", [n]).fetchone() == (n,)
+
+    rvs = run_threads(work, nthreads)
+    assert rvs[0] == list(range(nnotifies))
+
+
+@pytest.mark.slow
+def test_prepared_statements_concurrent(conn):
+    # Threads using more queries than the prepared statements cache allows:
+    # statements get prepared and deallocated all the time.
+    conn.autocommit = True
+    conn.prepare_threshold = 2
+    conn.prepared_max = 5
+    nthreads = 8
+
+    def work(i):
+        for n in range(200):
+            q = (n * (i + 1)) % 12
+            cur = conn.execute(f"select %s::int + {q}", [n])
+            assert cur.fetchone() == (n + q,)
+
+    run_threads(work, nthreads)
+
+    # The statements on the server must be the ones the connection knows.
+    # Run the check twice: the first time the query enters the cache and
+    # might evict a statement, which is deallocated after the query has run.
+    # CockroachDB reports the unnamed statement too.
+    for _ in range(2):
+        cur = conn.execute(
+            "select name from pg_prepared_statements where name <> ''", prepare=False
+        )
+    assert {r[0].encode() for r in cur} == set(conn._prepared._names.values())
+
+
+@pytest.mark.slow
+@pytest.mark.usefixtures("testctx")
+def test_transactions_and_cursors_concurrent(conn):
+    # Each thread uses its own cursor in the shared transaction.
+    nthreads = 8
+
+    def work(i):
+        with conn.cursor() as cur:
+            cur.executemany(
+                "insert into testctx values (%s)",
+                [(i * 1000 + n,) for n in range(50)],
+            )
+            cur.execute(
+                "select count(*) from testctx where id >= %s and id < %s",
+                [i * 1000, (i + 1) * 1000],
+            )
+            assert cur.fetchone() == (50,)
+
+    run_threads(work, nthreads)
+    conn.commit()
+    assert conn.execute("select count(*) from testctx").fetchone() == (400,)
+
+
+# Misuse
+#
+# These objects are not designed to be shared among threads and no real
+# program should do it. These tests are an excess of safety: they only check
+# that, with the objects below, concurrent use fails with an exception rather
+# than with a crash or a hang. It is not a guarantee extended to other objects:
+# for instance sharing a Cursor or a Copy can crash the program.
+
+
+def ignore_errors(f, *args, **kwargs):
+    try:
+        return f(*args, **kwargs)
+    except Exception:
+        pass
+
+
+@pytest.mark.slow
+@pytest.mark.pipeline
+def test_misuse_pipeline(conn):
+    conn.autocommit = True
+
+    def work(p, i):
+        cur = conn.cursor()
+        for n in range(50):
+            if i % 4 == 0:
+                ignore_errors(p.sync)
+            else:
+                ignore_errors(cur.execute, "select %s::int", [n])
+                ignore_errors(cur.fetchone)
+
+    def run():
+        with conn.pipeline() as p:
+            run_threads(lambda i: work(p, i))
+
+    ignore_errors(run)
+
+
+@pytest.mark.slow
+def test_misuse_transaction(conn):
+    def work(i):
+        for n in range(20):
+            try:
+                with conn.transaction():
+                    conn.execute("select 1")
+                    if (i + n) % 3 == 0:
+                        raise psycopg.Rollback
+            except Exception:
+                pass
+
+    run_threads(work)
