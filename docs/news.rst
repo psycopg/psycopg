@@ -21,6 +21,8 @@ Psycopg 3.3.11 (unreleased)
   (:ticket:`#1553`).
 - Raise `!DataError` loading :sql:`interval` values whose number of days
   doesn't fit a `!timedelta` (:ticket:`#1552`).
+- Fix loading :sql:`bytea` arrays in text format with ``bytea_output`` set
+  to ``escape`` in the C implementation (:ticket:`#1555`).
 
 
 Current release
