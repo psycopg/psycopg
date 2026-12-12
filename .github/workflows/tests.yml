@@ -213,6 +213,42 @@ jobs:
 
   # }}}
 
+  tsan:  # {{{
+    # Run the free-threading tests under ThreadSanitizer, to detect the data
+    # races in the C extension that the tests don't stumble upon.
+    #
+    # Use an image with a free-threaded Python built with TSan. See
+    # https://github.com/nascheme/cpython_sanity
+    runs-on: ubuntu-latest
+    if: github.event_name != 'schedule' || github.repository == 'psycopg/psycopg'
+
+    env:
+      IMAGE: "ghcr.io/nascheme/cpython-tsan:3.14t"
+      POSTGRES: "postgres:18"
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Start PostgreSQL service
+        run: |
+          docker pull $POSTGRES
+          docker run --rm -d --name postgres -p 5432:5432 \
+            -e POSTGRES_PASSWORD=password $POSTGRES \
+            -c max_prepared_transactions=10
+
+      - name: Reduce ASLR entropy, or TSan fails to start
+        run: sudo sysctl vm.mmap_rnd_bits=28
+
+      - name: Run tests in the TSan container
+        run: |
+          docker run --rm --network host \
+            -v ${{ github.workspace }}:/src -w /src \
+            -e PSYCOPG_TEST_DSN="host=127.0.0.1 user=postgres password=password" \
+            $IMAGE ./tools/ci/ci_test_tsan.sh
+
+
+  # }}}
+
   pool-integration:  # {{{
     # Test the current pool version with older psycopg versions
     runs-on: ubuntu-latest

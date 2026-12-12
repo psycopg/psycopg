@@ -1,0 +1,13 @@
+# Suppressions for the ThreadSanitizer job in the tests workflow.
+#
+# Only list here the reports about code we don't control.
+
+# OpenSSL is not instrumented: TSan only sees its memory accesses made
+# through libc functions, not its lock-free synchronisation.
+race:libcrypto.so
+race:libssl.so
+
+# The threads of a free-threaded Python inherit the decimal context of the
+# thread starting them (sys.flags.thread_inherit_context), and creating a
+# Decimal writes the context flags.
+race:dec_addstatus
