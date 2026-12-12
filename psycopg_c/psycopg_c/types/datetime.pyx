@@ -5,7 +5,8 @@ Cython adapters for date/time types.
 # Copyright (C) 2021 The Psycopg Team
 
 from cpython cimport datetime as cdt
-from libc.stdint cimport int64_t
+from libc.limits cimport INT_MAX, INT_MIN
+from libc.stdint cimport int64_t, uint64_t
 from libc.string cimport memset, strchr
 from cpython.dict cimport PyDict_GetItem
 from cpython.object cimport PyObject, PyObject_CallFunctionObjArgs
@@ -886,8 +887,8 @@ cdef class IntervalLoader(CLoader):
         if self._style == INTERVALSTYLE_OTHERS:
             return self._cload_notimpl(data, length)
 
-        cdef int days = 0, us = 0
-        cdef int64_t secs = 0
+        cdef int us = 0
+        cdef int64_t days = 0, secs = 0
         cdef char sign
         cdef int64_t val
         cdef const char *ptr = data
@@ -966,7 +967,7 @@ cdef class IntervalLoader(CLoader):
                 us = -us
 
         try:
-            return cdt.timedelta_new(days, secs, us)
+            return _timedelta_new(days, secs, us)
         except OverflowError as ex:
             s = bytes(data).decode("utf8", "replace")
             raise e.DataError(f"can't parse interval {s!r}: {ex}") from None
@@ -990,10 +991,10 @@ cdef class IntervalBinaryLoader(CLoader):
         memcpy(&beval, data, sizeof(beval))
         memcpy(bedm, data + sizeof(beval), sizeof(bedm))
         cdef int64_t val = endian.be64toh(beval)
-        cdef int32_t days = endian.be32toh(bedm[0])
-        cdef int32_t months = endian.be32toh(bedm[1])
+        cdef int64_t days = <int32_t>endian.be32toh(bedm[0])
+        cdef int64_t months = <int32_t>endian.be32toh(bedm[1])
 
-        cdef int years
+        cdef int64_t years
         with cython.cdivision(True):
             if months > 0:
                 years = months // 12
@@ -1007,13 +1008,14 @@ cdef class IntervalBinaryLoader(CLoader):
 
         # Work only with positive values as the cdivision behaves differently
         # with negative values, and cdivision=False adds overhead.
-        cdef int64_t aval = val if val >= 0 else -val
+        # Use an unsigned value, as -val would overflow for the minimum int64.
+        cdef uint64_t aval = <uint64_t>val if val >= 0 else -<uint64_t>val
         cdef int64_t us, ussecs, usdays
 
         # Group the micros in bigger stuff or timedelta_new might overflow
         with cython.cdivision(True):
             ussecs = <int64_t>(aval // 1_000_000)
-            us = aval % 1_000_000
+            us = <int64_t>(aval % 1_000_000)
 
             usdays = ussecs // 86_400
             ussecs %= 86_400
@@ -1024,9 +1026,26 @@ cdef class IntervalBinaryLoader(CLoader):
             us = -us
 
         try:
-            return cdt.timedelta_new(days + usdays, ussecs, us)
+            return _timedelta_new(days + usdays, ussecs, us)
         except OverflowError as ex:
             raise e.DataError(f"can't parse interval: {ex}")
+
+
+cdef object _timedelta_new(int64_t days, int64_t secs, int64_t us):
+    """
+    Create a timedelta from 64 bits values.
+
+    Values out of the C int range would be truncated by `timedelta_new()`:
+    pass them to the Python constructor in order to raise `!OverflowError`.
+    """
+    if (
+        INT_MIN <= days <= INT_MAX
+        and INT_MIN <= secs <= INT_MAX
+        and INT_MIN <= us <= INT_MAX
+    ):
+        return cdt.timedelta_new(<int>days, <int>secs, <int>us)
+    else:
+        return timedelta(days=days, seconds=secs, microseconds=us)
 
 
 cdef const char *_parse_date_values(

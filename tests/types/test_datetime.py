@@ -716,6 +716,7 @@ class TestInterval:
             ("83063d,81640s,447000m", "1993534:40:40.447"),
             ("100000d,999999m", "2400000:00:00.999999"),
             ("-100000d,-999999m", "-2400000:00:00.999999"),
+            ("-9223372036854775m", "-2562047:47:16.854775"),
             ("-1d,64800s", "41 days -990:00:00"),
             ("0s", "10 days -240:00:00"),
             ("20d", "10 days 240:00:00"),
@@ -752,6 +753,33 @@ class TestInterval:
         )
         with pytest.raises(DataError):
             cur.fetchone()[0]
+
+    @pytest.mark.parametrize("fmt_out", pq.Format)
+    @pytest.mark.parametrize(
+        "expr",
+        [
+            "11767034 years",
+            "-11767034 years",
+            "178956970 years 7 mons",
+            "-178956970 years -8 mons",
+            "5883516 years 11 mons 2147483647 days",
+            "-5883516 years -11 mons -2147483648 days",
+        ],
+    )
+    def test_load_interval_overflow_days(self, conn, expr, fmt_out):
+        # The number of days must not overflow and wrap around to a valid one
+        cur = conn.cursor(binary=fmt_out)
+        cur.execute("select %s::interval", (expr,))
+        with pytest.raises(DataError):
+            cur.fetchone()[0]
+
+    @pytest.mark.pg(">= 15")
+    @pytest.mark.crdb("skip", reason="interval microseconds overflow")
+    @pytest.mark.parametrize("fmt_out", pq.Format)
+    def test_load_interval_min_micros(self, conn, fmt_out):
+        cur = conn.cursor(binary=fmt_out)
+        cur.execute("select '-9223372036854775808 microseconds'::interval")
+        assert cur.fetchone()[0] == dt.timedelta(microseconds=-(2**63))
 
     @pytest.mark.crdb_skip("copy")
     def test_load_copy(self, conn):
