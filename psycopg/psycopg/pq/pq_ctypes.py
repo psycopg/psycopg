@@ -30,7 +30,8 @@ from . import _pq_ctypes as impl
 from .. import errors as e
 from .misc import ConninfoOption, PGnotify, PGresAttDesc, _clean_error_message
 from .misc import connection_summary
-from ._enums import AuthData, ConnStatus, ExecStatus, Format, PollingStatus, Trace
+from ._enums import AuthData, ConnStatus, ContextVisibility, ErrorVerbosity, ExecStatus
+from ._enums import Format, PollingStatus, Trace
 from .._encodings import pg2pyenc
 
 if TYPE_CHECKING:
@@ -508,6 +509,38 @@ class PGconn:
         See :pq:`PQsslInUse()` for details.
         """
         return self._call_bool(impl.PQsslInUse)
+
+    def ssl_attribute(self, name: bytes) -> bytes | None:
+        """Return an SSL attribute of the connection.
+
+        :param name: the attribute name, for instance ``b"cipher"`` or
+            ``b"protocol"``. `ssl_attribute_names` lists the names libpq
+            reports for this connection.
+        :return: the value of the attribute, or `!None` if the connection
+            is not encrypted or the name is not known.
+
+        See :pq:`PQsslAttribute()` for details.
+        """
+        self._ensure_pgconn()
+        return impl.PQsslAttribute(self._pgconn_ptr, name)
+
+    @property
+    def ssl_attribute_names(self) -> list[bytes]:
+        """The SSL attribute names available for `ssl_attribute()`.
+
+        See :pq:`PQsslAttributeNames()` for details.
+        """
+        self._ensure_pgconn()
+        raw = impl.PQsslAttributeNames(self._pgconn_ptr)
+        if not raw:
+            return []
+
+        names: list[bytes] = []
+        i = 0
+        while (name := raw[i]) is not None:
+            names.append(name)
+            i += 1
+        return names
 
     def exec_(self, command: bytes) -> PGresult:
         """Submit a command to the server and wait for the result.
@@ -1203,6 +1236,34 @@ class PGconn:
         else:
             return nbytes, memoryview(b"")
 
+    def set_error_verbosity(self, verbosity: ErrorVerbosity) -> ErrorVerbosity:
+        """Set the verbosity of the error messages returned by the connection.
+
+        :param verbosity: the verbosity to use.
+        :return: the previous verbosity.
+        :raises ~psycopg.OperationalError: if the connection is closed.
+
+        See :pq:`PQsetErrorVerbosity()` for details.
+        """
+        self._ensure_pgconn()
+        rv = impl.PQsetErrorVerbosity(self._pgconn_ptr, verbosity)
+        return ErrorVerbosity(rv)
+
+    def set_error_context_visibility(
+        self, visibility: ContextVisibility
+    ) -> ContextVisibility:
+        """Set when the context field is included in the error messages.
+
+        :param visibility: when to include the context field.
+        :return: the previous visibility.
+        :raises ~psycopg.OperationalError: if the connection is closed.
+
+        See :pq:`PQsetErrorContextVisibility()` for details.
+        """
+        self._ensure_pgconn()
+        rv = impl.PQsetErrorContextVisibility(self._pgconn_ptr, visibility)
+        return ContextVisibility(rv)
+
     def trace(self, fileno: int) -> None:
         """
         Enable tracing of the client/server communication to a file stream.
@@ -1315,6 +1376,22 @@ class PGconn:
             raise e.OperationalError("connection not in pipeline mode")
         if rv != 1:
             raise e.OperationalError("failed to sync pipeline")
+
+    def send_pipeline_sync(self) -> None:
+        """Mark a synchronization point in a pipeline without flushing.
+
+        Unlike `pipeline_sync()`, the Sync message is not flushed to the
+        server: the caller must call `flush()` to send it.
+
+        :raises ~psycopg.OperationalError: if the connection is not in pipeline mode
+            or if sending the sync failed.
+        :raises ~psycopg.NotSupportedError: if the libpq version is older
+            than 17.
+        """
+        if impl.PQsendPipelineSync(self._pgconn_ptr) != 1:
+            raise e.OperationalError(
+                f"sending pipeline sync failed: {self.get_error_message()}"
+            )
 
     def send_flush_request(self) -> None:
         """Send a request for the server to flush its output buffer.
@@ -1448,6 +1525,25 @@ class PGresult:
         """
         return impl.PQresultErrorField(self._pgresult_ptr, fieldcode)
 
+    def verbose_error_message(
+        self, verbosity: ErrorVerbosity, context: ContextVisibility
+    ) -> bytes:
+        """Return the error message of the result, formatted as requested.
+
+        :param verbosity: the verbosity of the message.
+        :param context: when to include the context field.
+
+        If the result is not an error, the message says so.
+
+        See :pq:`PQresultVerboseErrorMessage()` for details.
+        """
+        out = impl.PQresultVerboseErrorMessage(self._pgresult_ptr, verbosity, context)
+        if not out:
+            raise MemoryError("couldn't allocate the error message")
+        rv = string_at(out)
+        impl.PQfreemem(out)
+        return rv
+
     @property
     def ntuples(self) -> int:
         """The number of rows in the result.
@@ -1463,6 +1559,19 @@ class PGresult:
         See :pq:`PQnfields()` for details.
         """
         return impl.PQnfields(self._pgresult_ptr)
+
+    @property
+    def memory_size(self) -> int:
+        """The space in bytes allocated by the libpq for the result.
+
+        It is 0 if the result was cleared.
+
+        :raises ~psycopg.NotSupportedError: if the libpq version is older
+            than 12.
+
+        See :pq:`PQresultMemorySize()` for details.
+        """
+        return impl.PQresultMemorySize(self._pgresult_ptr)
 
     def fname(self, column_number: int) -> bytes | None:
         """Return the name of a column.
@@ -1633,6 +1742,44 @@ class PGresult:
 
         if impl.PQsetResultAttrs(self._pgresult_ptr, len(structs), array) == 0:
             raise e.OperationalError("PQsetResultAttrs failed")
+
+    def set_value(
+        self, row_number: int, column_number: int, value: bytes | None
+    ) -> None:
+        """Set the value of a field of the result.
+
+        A `!row_number` equal to `ntuples` adds a row. The columns must have
+        been set already, for instance with `set_attributes()`.
+
+        :param value: the value in the format of the column, or `!None` to set
+            an SQL :sql:`NULL`.
+        :raises ~psycopg.OperationalError: if setting the value failed, for
+            instance if the row or the column number is out of range.
+
+        See :pq:`PQsetvalue()` for details.
+        """
+        length = len(value) if value is not None else -1
+        if not impl.PQsetvalue(
+            self._pgresult_ptr, row_number, column_number, value, length
+        ):
+            raise e.OperationalError("PQsetvalue failed")
+
+    def copy(self, flags: int) -> PGresult:
+        """Return a copy of the result.
+
+        The copy is always in `~ExecStatus.TUPLES_OK` status and has no error
+        message, but it keeps the command status.
+
+        :param flags: what to copy from the result, for instance
+            ``CopyResultFlag.ATTRS | CopyResultFlag.TUPLES``.
+        :raises ~psycopg.OperationalError: if the copy failed.
+
+        See :pq:`PQcopyResult()` for details.
+        """
+        rv = impl.PQcopyResult(self._pgresult_ptr, flags)
+        if not rv:
+            raise e.OperationalError("PQcopyResult failed")
+        return PGresult(rv, self._pgconn)
 
 
 class PGcancelConn:

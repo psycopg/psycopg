@@ -137,6 +137,14 @@ than the one loaded (see `version()`).
     .. autoattribute:: options
     .. autoattribute:: error_message
     .. automethod:: get_error_message
+    .. automethod:: set_error_verbosity
+
+        .. versionadded:: 3.4
+
+    .. automethod:: set_error_context_visibility
+
+        .. versionadded:: 3.4
+
     .. autoattribute:: protocol_version
     .. autoattribute:: full_protocol_version
 
@@ -152,6 +160,13 @@ than the one loaded (see `version()`).
         .. versionadded:: 3.3
 
     .. autoattribute:: ssl_in_use
+    .. automethod:: ssl_attribute
+
+        .. versionadded:: 3.4
+
+    .. autoattribute:: ssl_attribute_names
+
+        .. versionadded:: 3.4
 
     .. rubric:: Executing commands
 
@@ -199,6 +214,10 @@ than the one loaded (see `version()`).
     .. automethod:: enter_pipeline_mode
     .. automethod:: exit_pipeline_mode
     .. automethod:: pipeline_sync
+    .. automethod:: send_pipeline_sync
+
+        .. versionadded:: 3.4
+
     .. automethod:: send_flush_request
 
     .. rubric:: Canceling commands
@@ -276,11 +295,18 @@ than the one loaded (see `version()`).
     .. autoattribute:: error_message
     .. automethod:: get_error_message
     .. automethod:: error_field
+    .. automethod:: verbose_error_message
+
+        .. versionadded:: 3.4
 
     .. rubric:: Retrieving query results
 
     .. autoattribute:: ntuples
     .. autoattribute:: nfields
+    .. autoattribute:: memory_size
+
+        .. versionadded:: 3.4
+
     .. automethod:: fname
     .. automethod:: ftable
     .. automethod:: ftablecol
@@ -302,6 +328,13 @@ than the one loaded (see `version()`).
     .. rubric:: Building results
 
     .. automethod:: set_attributes
+    .. automethod:: set_value
+
+        .. versionadded:: 3.4
+
+    .. automethod:: copy
+
+        .. versionadded:: 3.4
 
 
 .. autoclass:: Conninfo
@@ -516,15 +549,21 @@ Enumerations
         or the attributes of `~psycopg.errors.Diagnostic`, which expose them.
 
 
-.. autoclass:: Ping
+.. autoclass:: ErrorVerbosity
     :members:
 
-    .. seealso:: :pq:`PQpingParams` for a description of these values.
+    .. versionadded:: 3.4
 
-.. autoclass:: Trace
+    .. seealso:: :pq:`PQsetErrorVerbosity` for a description of these values.
+
+
+.. autoclass:: ContextVisibility
     :members:
 
-    .. seealso:: :pq:`PQsetTraceFlags` for a description of these values.
+    .. versionadded:: 3.4
+
+    .. seealso:: :pq:`PQsetErrorContextVisibility` for a description of these
+        values.
 
 
 .. autoclass:: AuthData
@@ -534,4 +573,25 @@ Enumerations
 
     .. seealso:: The `PGauthData`__ libpq enum.
 
-        .. __: https://www.postgresql.org/docs/current/libpq-oauth.html#LIBPQ-OAUTH-AUTHDATA-HOOKS-TYPES
+        .. __: https://www.postgresql.org/docs/current/libpq-oauth.html
+               #LIBPQ-OAUTH-AUTHDATA-HOOKS-TYPES
+
+
+.. autoclass:: Ping
+    :members:
+
+    .. seealso:: :pq:`PQpingParams` for a description of these values.
+
+
+.. autoclass:: Trace
+    :members:
+
+    .. seealso:: :pq:`PQsetTraceFlags` for a description of these values.
+
+
+.. autoclass:: CopyResultFlag
+    :members:
+
+    .. versionadded:: 3.4
+
+    .. seealso:: :pq:`PQcopyResult` for a description of these values.

@@ -357,6 +357,49 @@ def test_get_error_message(pgconn):
     assert "NULL" in pgconn.get_error_message()
 
 
+def test_set_error_verbosity(pgconn):
+    prev = pgconn.set_error_verbosity(pq.ErrorVerbosity.VERBOSE)
+    assert prev == pq.ErrorVerbosity.DEFAULT
+    assert isinstance(prev, pq.ErrorVerbosity)
+    prev = pgconn.set_error_verbosity(pq.ErrorVerbosity.TERSE)
+    assert prev == pq.ErrorVerbosity.VERBOSE
+    pgconn.finish()
+    with pytest.raises(psycopg.OperationalError):
+        pgconn.set_error_verbosity(pq.ErrorVerbosity.DEFAULT)
+
+
+@pytest.mark.crdb("skip", reason="error verbosity")
+def test_set_error_verbosity_message(pgconn):
+    pgconn.set_error_verbosity(pq.ErrorVerbosity.TERSE)
+    pgconn.exec_(b"select 1 / 0")
+    assert b"22012" not in pgconn.error_message
+    pgconn.set_error_verbosity(pq.ErrorVerbosity.VERBOSE)
+    pgconn.exec_(b"select 1 / 0")
+    assert b"22012" in pgconn.error_message
+
+
+def test_set_error_context_visibility(pgconn):
+    prev = pgconn.set_error_context_visibility(pq.ContextVisibility.ALWAYS)
+    assert prev == pq.ContextVisibility.ERRORS
+    assert isinstance(prev, pq.ContextVisibility)
+    prev = pgconn.set_error_context_visibility(pq.ContextVisibility.NEVER)
+    assert prev == pq.ContextVisibility.ALWAYS
+    pgconn.finish()
+    with pytest.raises(psycopg.OperationalError):
+        pgconn.set_error_context_visibility(pq.ContextVisibility.ERRORS)
+
+
+@pytest.mark.crdb_skip("do")
+def test_set_error_context_visibility_message(pgconn):
+    query = b"do $$ begin perform 1 / 0; end $$"
+    pgconn.set_error_context_visibility(pq.ContextVisibility.NEVER)
+    pgconn.exec_(query)
+    assert b"CONTEXT" not in pgconn.error_message
+    pgconn.set_error_context_visibility(pq.ContextVisibility.ERRORS)
+    pgconn.exec_(query)
+    assert b"CONTEXT" in pgconn.error_message
+
+
 def test_backend_pid(pgconn):
     assert isinstance(pgconn.backend_pid, int)
     pgconn.finish()
@@ -414,6 +457,59 @@ def test_ssl_in_use(pgconn):
     pgconn.finish()
     with pytest.raises(psycopg.OperationalError):
         pgconn.ssl_in_use
+
+
+def test_ssl_attribute(dsn):
+    conn = pq.PGconn.connect(make_conninfo(dsn, sslmode="disable").encode())
+    assert conn.status == pq.ConnStatus.OK
+    assert conn.ssl_in_use is False
+    assert conn.ssl_attribute(b"library") is None
+    assert conn.ssl_attribute(b"cipher") is None
+    assert conn.ssl_attribute(b"no-such") is None
+    names = conn.ssl_attribute_names
+    assert isinstance(names, list)
+    assert all(isinstance(name, bytes) for name in names)
+    # libpq 16 reports no names on a clear connection. Older libpq still
+    # lists them, and reading one returns None.
+    if pq.version() >= 160000:
+        assert names == []
+    else:
+        assert b"library" in names
+    conn.finish()
+    with pytest.raises(psycopg.OperationalError):
+        conn.ssl_attribute(b"library")
+    with pytest.raises(psycopg.OperationalError):
+        conn.ssl_attribute_names
+
+
+def test_ssl_attribute_encrypted(dsn):
+    conn = pq.PGconn.connect(make_conninfo(dsn, sslmode="require").encode())
+    try:
+        if conn.status != pq.ConnStatus.OK or not conn.ssl_in_use:
+            pytest.skip("server is not accepting SSL connections")
+        names = conn.ssl_attribute_names
+        assert isinstance(names, list)
+        for required in (
+            b"library",
+            b"key_bits",
+            b"cipher",
+            b"compression",
+            b"protocol",
+        ):
+            assert required in names
+        assert conn.ssl_attribute(b"library") == b"OpenSSL"
+        bits = conn.ssl_attribute(b"key_bits")
+        assert bits is not None and bits.isdigit() and int(bits) > 0
+        assert conn.ssl_attribute(b"cipher")
+        assert conn.ssl_attribute(b"compression") in (b"on", b"off")
+        protocol = conn.ssl_attribute(b"protocol")
+        assert protocol is not None and protocol.startswith(b"TLS")
+        assert conn.ssl_attribute(b"no-such") is None
+        for name in names:
+            value = conn.ssl_attribute(name)
+            assert value is None or isinstance(value, bytes)
+    finally:
+        conn.finish()
 
 
 def test_set_single_row_mode(pgconn):

@@ -324,3 +324,57 @@ class AuthData(IntEnum):
     from the libpq 19 and newer, which makes available the
     `~OAuthBearerRequestV2.issuer` and receives the
     `~OAuthBearerRequestV2.error`."""
+
+
+class CopyResultFlag(IntFlag):
+    """
+    Enum to choose what `PGresult.copy()` copies from the source result.
+
+    The values can be combined with ``|``.
+    """
+
+    __module__ = "psycopg.pq"
+
+    ATTRS = 0x01
+    """Copy the description of the columns."""
+
+    TUPLES = 0x02
+    """Copy the rows. It implies `!ATTRS`."""
+
+    EVENTS = 0x04
+    """Copy the result's event procedures."""
+
+    NOTICEHOOKS = 0x08
+    """Copy the notice hooks."""
+
+
+class ErrorVerbosity(IntEnum):
+    """
+    Enum representing the verbosity of the error messages.
+    """
+
+    __module__ = "psycopg.pq"
+
+    TERSE = 0
+    """Only severity, primary text, and position."""
+    DEFAULT = 1
+    """Also detail, hint, or context fields."""
+    VERBOSE = 2
+    """All the available fields."""
+    SQLSTATE = 3
+    """Only the error severity and the SQLSTATE error code (libpq >= 12)."""
+
+
+class ContextVisibility(IntEnum):
+    """
+    Enum representing when to include the context field in error messages.
+    """
+
+    __module__ = "psycopg.pq"
+
+    NEVER = 0
+    """Never include the context field."""
+    ERRORS = 1
+    """Include the context field in errors, but not in notices or warnings."""
+    ALWAYS = 2
+    """Always include the context field."""

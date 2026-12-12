@@ -63,6 +63,20 @@ cdef class PGresult:
         else:
             return None
 
+    def verbose_error_message(
+        self, verbosity: ErrorVerbosity, context: ContextVisibility
+    ) -> bytes:
+        cdef char *out = libpq.PQresultVerboseErrorMessage(
+            self._pgresult_ptr,
+            <libpq.PGVerbosity>verbosity,
+            <libpq.PGContextVisibility>context,
+        )
+        if out is NULL:
+            raise MemoryError("couldn't allocate the error message")
+        rv = out[:strlen(out)]
+        libpq.PQfreemem(out)
+        return rv
+
     @property
     def ntuples(self) -> int:
         return libpq.PQntuples(self._pgresult_ptr)
@@ -70,6 +84,11 @@ cdef class PGresult:
     @property
     def nfields(self) -> int:
         return libpq.PQnfields(self._pgresult_ptr)
+
+    @property
+    def memory_size(self) -> int:
+        _check_supported("PQresultMemorySize", 120000)
+        return libpq.PQresultMemorySize(self._pgresult_ptr)
 
     def fname(self, int column_number) -> bytes | None:
         cdef char *rv = libpq.PQfname(self._pgresult_ptr, column_number)
@@ -161,3 +180,25 @@ cdef class PGresult:
         PyMem_Free(attrs)
         if (res == 0):
             raise e.OperationalError("PQsetResultAttrs failed")
+
+    def set_value(
+        self, int row_number, int column_number, value: bytes | None
+    ) -> None:
+        cdef int rv
+        cdef bytes bvalue
+        if value is None:
+            rv = libpq.PQsetvalue(
+                self._pgresult_ptr, row_number, column_number, NULL, -1)
+        else:
+            bvalue = value
+            rv = libpq.PQsetvalue(
+                self._pgresult_ptr, row_number, column_number,
+                bvalue, <int>len(bvalue))
+        if not rv:
+            raise e.OperationalError("PQsetvalue failed")
+
+    def copy(self, int flags) -> PGresult:
+        cdef libpq.PGresult *rv = libpq.PQcopyResult(self._pgresult_ptr, flags)
+        if rv is NULL:
+            raise e.OperationalError("PQcopyResult failed")
+        return PGresult._from_ptr(rv, self._pgconn)

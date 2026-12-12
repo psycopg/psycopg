@@ -66,6 +66,17 @@ cdef extern from "libpq-fe.h":
         PGRES_POLLING_OK
         PGRES_POLLING_ACTIVE
 
+    ctypedef enum PGVerbosity:
+        PQERRORS_TERSE
+        PQERRORS_DEFAULT
+        PQERRORS_VERBOSE
+        PQERRORS_SQLSTATE
+
+    ctypedef enum PGContextVisibility:
+        PQSHOW_CONTEXT_NEVER
+        PQSHOW_CONTEXT_ERRORS
+        PQSHOW_CONTEXT_ALWAYS
+
     ctypedef enum PGPing:
         PQPING_OK
         PQPING_REJECT
@@ -150,7 +161,9 @@ cdef extern from "libpq-fe.h":
     int PQconnectionUsedGSSAPI(const PGconn *conn) noexcept nogil
     # TODO PQsslInUse: const in PG 12 docs - verify/report
     int PQsslInUse(PGconn *conn) noexcept nogil
-    # TODO: PQsslAttribute, PQsslAttributeNames, PQsslStruct, PQgetssl
+    const char *PQsslAttribute(PGconn *conn, const char *attribute_name) noexcept nogil
+    const char *const *PQsslAttributeNames(PGconn *conn) noexcept nogil
+    # TODO: PQsslStruct, PQgetssl
 
     # 33.3. Command Execution Functions
     PGresult *PQexec(PGconn *conn, const char *command) noexcept nogil
@@ -181,13 +194,16 @@ cdef extern from "libpq-fe.h":
     ExecStatusType PQresultStatus(const PGresult *res) noexcept nogil
     # PQresStatus: not needed, we have pretty enums
     char *PQresultErrorMessage(const PGresult *res) noexcept nogil
-    # TODO: PQresultVerboseErrorMessage
+    char *PQresultVerboseErrorMessage(
+        const PGresult *res, PGVerbosity verbosity,
+        PGContextVisibility show_context) noexcept nogil
     char *PQresultErrorField(const PGresult *res, int fieldcode) noexcept nogil
     void PQclear(PGresult *res) noexcept nogil
 
     # 33.3.2. Retrieving Query Result Information
     int PQntuples(const PGresult *res) noexcept nogil
     int PQnfields(const PGresult *res) noexcept nogil
+    size_t PQresultMemorySize(const PGresult *res) noexcept nogil
     char *PQfname(const PGresult *res, int column_number) noexcept nogil
     int PQfnumber(const PGresult *res, const char *column_name) noexcept nogil
     Oid PQftable(const PGresult *res, int column_number) noexcept nogil
@@ -294,6 +310,10 @@ cdef extern from "libpq-fe.h":
     int PQgetCopyData(PGconn *conn, char **buffer, int async) noexcept nogil
 
     # 33.10. Control Functions
+    PGVerbosity PQsetErrorVerbosity(
+        PGconn *conn, PGVerbosity verbosity) noexcept nogil
+    PGContextVisibility PQsetErrorContextVisibility(
+        PGconn *conn, PGContextVisibility show_context) noexcept nogil
     void PQtrace(PGconn *conn, FILE *stream) noexcept nogil
     void PQsetTraceFlags(PGconn *conn, int flags) noexcept nogil
     void PQuntrace(PGconn *conn) noexcept nogil
@@ -312,6 +332,9 @@ cdef extern from "libpq-fe.h":
     int PQsetResultAttrs(PGresult *res,
                          int numAttributes,
                          PGresAttDesc *attDescs) noexcept nogil
+    int PQsetvalue(PGresult *res, int tup_num, int field_num,
+                   char *value, int len) noexcept nogil
+    PGresult *PQcopyResult(const PGresult *src, int flags) noexcept nogil
     int PQlibVersion() noexcept nogil
 
     # 33.12. Notice Processing
@@ -378,6 +401,7 @@ cdef extern from "libpq-fe.h":
     int PQexitPipelineMode(PGconn *conn) noexcept nogil
     int PQpipelineSync(PGconn *conn) noexcept nogil
     int PQsendFlushRequest(PGconn *conn) noexcept nogil
+    int PQsendPipelineSync(PGconn *conn) noexcept nogil
 
 cdef extern from *:
     """
@@ -388,6 +412,7 @@ cdef extern from *:
 
 #if PG_VERSION_NUM < 120000
 #define PQhostaddr(conn) NULL
+#define PQresultMemorySize(res) 0
 #endif
 
 #if PG_VERSION_NUM < 140000
@@ -427,6 +452,7 @@ typedef struct pg_cancel_conn PGcancelConn;
 #define PQcancelReset(cancelConn) 0
 #define PQcancelFinish(cancelConn) 0
 #define PQsetChunkedRowsMode(conn, chunkSize) 0
+#define PQsendPipelineSync(conn) 0
 #endif
 
 #if PG_VERSION_NUM < 180000

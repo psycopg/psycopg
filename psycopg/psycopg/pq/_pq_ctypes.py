@@ -278,7 +278,15 @@ PQsslInUse = pq.PQsslInUse
 PQsslInUse.argtypes = [PGconn_ptr]
 PQsslInUse.restype = c_int
 
-# TODO: PQsslAttribute, PQsslAttributeNames, PQsslStruct, PQgetssl
+PQsslAttribute = pq.PQsslAttribute
+PQsslAttribute.argtypes = [PGconn_ptr, c_char_p]
+PQsslAttribute.restype = c_char_p
+
+PQsslAttributeNames = pq.PQsslAttributeNames
+PQsslAttributeNames.argtypes = [PGconn_ptr]
+PQsslAttributeNames.restype = POINTER(c_char_p)
+
+# TODO: PQsslStruct, PQgetssl
 
 
 # 33.3. Command Execution Functions
@@ -347,7 +355,9 @@ PQresultErrorMessage = pq.PQresultErrorMessage
 PQresultErrorMessage.argtypes = [PGresult_ptr]
 PQresultErrorMessage.restype = c_char_p
 
-# TODO: PQresultVerboseErrorMessage
+PQresultVerboseErrorMessage = pq.PQresultVerboseErrorMessage
+PQresultVerboseErrorMessage.argtypes = [PGresult_ptr, c_int, c_int]
+PQresultVerboseErrorMessage.restype = POINTER(c_char)
 
 PQresultErrorField = pq.PQresultErrorField
 PQresultErrorField.argtypes = [PGresult_ptr, c_int]
@@ -363,6 +373,13 @@ PQclear.restype = None
 PQntuples = pq.PQntuples
 PQntuples.argtypes = [PGresult_ptr]
 PQntuples.restype = c_int
+
+if libpq_version >= 120000:
+    PQresultMemorySize = pq.PQresultMemorySize
+    PQresultMemorySize.argtypes = [PGresult_ptr]
+    PQresultMemorySize.restype = c_size_t
+else:
+    PQresultMemorySize = not_supported_before("PQresultMemorySize", 120000)
 
 PQnfields = pq.PQnfields
 PQnfields.argtypes = [PGresult_ptr]
@@ -669,6 +686,14 @@ PQgetCopyData.restype = c_int
 
 # 33.10. Control Functions
 
+PQsetErrorVerbosity = pq.PQsetErrorVerbosity
+PQsetErrorVerbosity.argtypes = [PGconn_ptr, c_int]
+PQsetErrorVerbosity.restype = c_int
+
+PQsetErrorContextVisibility = pq.PQsetErrorContextVisibility
+PQsetErrorContextVisibility.argtypes = [PGconn_ptr, c_int]
+PQsetErrorContextVisibility.restype = c_int
+
 PQtrace = pq.PQtrace
 PQtrace.argtypes = [PGconn_ptr, FILE_ptr]
 PQtrace.restype = None
@@ -712,6 +737,14 @@ PQsetResultAttrs = pq.PQsetResultAttrs
 PQsetResultAttrs.argtypes = [PGresult_ptr, c_int, PGresAttDesc_ptr]
 PQsetResultAttrs.restype = c_int
 
+PQsetvalue = pq.PQsetvalue
+PQsetvalue.argtypes = [PGresult_ptr, c_int, c_int, c_char_p, c_int]
+PQsetvalue.restype = c_int
+
+PQcopyResult = pq.PQcopyResult
+PQcopyResult.argtypes = [PGresult_ptr, c_int]
+PQcopyResult.restype = PGresult_ptr
+
 
 # 33.12. Notice Processing
 
@@ -750,6 +783,13 @@ else:
     PQexitPipelineMode = not_supported_before("PQexitPipelineMode", 140000)
     PQpipelineSync = not_supported_before("PQpipelineSync", 140000)
     PQsendFlushRequest = not_supported_before("PQsendFlushRequest", 140000)
+
+if libpq_version >= 170000:
+    PQsendPipelineSync = pq.PQsendPipelineSync
+    PQsendPipelineSync.argtypes = [PGconn_ptr]
+    PQsendPipelineSync.restype = c_int
+else:
+    PQsendPipelineSync = not_supported_before("PQsendPipelineSync", 170000)
 
 
 # 32.20. OAuth Support

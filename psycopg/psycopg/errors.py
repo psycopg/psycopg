@@ -112,6 +112,13 @@ class FinishedPGconn:
     def parameter_status(self, *args: Any) -> NoReturn:
         self._raise()
 
+    def ssl_attribute(self, *args: Any) -> NoReturn:
+        self._raise()
+
+    @property
+    def ssl_attribute_names(self) -> NoReturn:
+        self._raise()
+
     @property
     def pgconn_ptr(self) -> int | None:
         return None
@@ -204,6 +211,12 @@ class FinishedPGconn:
     def get_copy_data(self, *args: Any) -> NoReturn:
         self._raise()
 
+    def set_error_verbosity(self, *args: Any) -> NoReturn:
+        self._raise()
+
+    def set_error_context_visibility(self, *args: Any) -> NoReturn:
+        self._raise()
+
     def trace(self, *args: Any) -> NoReturn:
         self._raise()
 
@@ -229,6 +242,9 @@ class FinishedPGconn:
         self._raise()
 
     def pipeline_sync(self) -> NoReturn:
+        self._raise()
+
+    def send_pipeline_sync(self) -> NoReturn:
         self._raise()
 
     def send_flush_request(self) -> NoReturn:
