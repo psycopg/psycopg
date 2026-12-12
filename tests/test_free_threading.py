@@ -1,5 +1,9 @@
+import os
+import sys
 import time
+import sysconfig
 import threading
+import subprocess as sp
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -7,6 +11,38 @@ import pytest
 import psycopg
 
 from ._test_connection import testctx  # noqa: F401  # fixture
+
+pytestmark = pytest.mark.free_threading
+
+skip_gil = pytest.mark.skipif(
+    not sysconfig.get_config_var("Py_GIL_DISABLED")
+    or os.environ.get("PYTHON_GIL") == "1"
+    or sys._xoptions.get("gil") == "1",
+    reason="the GIL is enabled",
+)
+
+
+@skip_gil
+def test_gil_disabled():
+    # If something imported by the test suite enabled the GIL, the other
+    # tests in this module wouldn't test what they say on the tin.
+    assert not sys._is_gil_enabled()
+
+
+@skip_gil
+@pytest.mark.subprocess
+def test_import_doesnt_enable_gil():
+    script = f"""\
+import sys
+import psycopg
+import psycopg_pool
+from psycopg import _cmodule
+
+assert psycopg.pq.__impl__ == {psycopg.pq.__impl__!r}, psycopg.pq.__impl__
+assert not sys._is_gil_enabled()
+"""
+    cmdline = [sys.executable, "-W", "error::RuntimeWarning", "-c", script]
+    sp.run(cmdline, check=True, text=True)
 
 
 @pytest.mark.slow
