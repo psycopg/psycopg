@@ -201,10 +201,11 @@ cdef inline tuple check_decimal_abi():
     if (dec.flags & (MPD_SPECIAL | MPD_NEG)) != (MPD_INF | MPD_NEG):
         return (False, "mpd_t Infinity flag mismatch")
 
-    # canary 2: proper zero normalisation, inlined limbs
-    probe = Decimal("0000.000")
+    # canary 2: proper zero normalisation (string & tuple), inlined limbs
+    probe = Decimal("-0000.000")
     dec = &(<PyDecObject *>probe).dec
     if (
+        (dec.flags & (MPD_NEG | MPD_SPECIAL)) != MPD_NEG or
         dec.exp != -3 or
         dec.digits != 1 or
         dec.len != 1 or
@@ -214,6 +215,20 @@ cdef inline tuple check_decimal_abi():
         dec.data[0] != 0
     ):
         return (False, "zero normalisation mismatch on string probe")
+
+    probe = Decimal((1, (0, 0, 0, 0, 0), -3))
+    dec = &(<PyDecObject *>probe).dec
+    if (
+        (dec.flags & (MPD_NEG | MPD_SPECIAL)) != MPD_NEG or
+        dec.exp != -3 or
+        dec.digits != 1 or
+        dec.len != 1 or
+        dec.alloc != _Py_DEC_MINALLOC or
+        dec.data == NULL or
+        dec.data != (<PyDecObject *>probe).data or
+        dec.data[0] != 0
+    ):
+        return (False, "zero normalisation mismatch on tuple probe")
 
     # canary 3: multi limb number with sign and exp
     # fingerprinting mpd_t members in order, low segfault risk
@@ -441,18 +456,22 @@ cdef inline Py_ssize_t dump_decimal_to_numeric_binary_fast(
         block_idx -= 1
         write_be16(digits_out + block_idx * 2, <uint16_t>acc)
 
+    sign = NUMERIC_NEG if (dec.flags & MPD_NEG) else NUMERIC_POS
+
     # trim right zeros
     end = max_blocks
     while end > 0 and is_zero_block16(digits_out + (end - 1) * 2):
         end -= 1
     if end == 0:
+        # defensive measure: found unnormalized zero, thus write zero
         weight = 0
+        sign = NUMERIC_POS
 
     # write header
     header = (
         <uint64_t><uint16_t>end << 48 |
         <uint64_t><uint16_t>weight << 32 |
-        <uint64_t>(NUMERIC_NEG if (dec.flags & MPD_NEG) else NUMERIC_POS) << 16 |
+        <uint64_t>sign << 16 |
         <uint64_t>dscale
     )
     write_be64(out, header)
