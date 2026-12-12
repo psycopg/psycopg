@@ -201,4 +201,4 @@ cdef class PGresult:
         cdef libpq.PGresult *rv = libpq.PQcopyResult(self._pgresult_ptr, flags)
         if rv is NULL:
             raise e.OperationalError("PQcopyResult failed")
-        return PGresult._from_ptr(rv)
+        return PGresult._from_ptr(rv, self._pgconn)

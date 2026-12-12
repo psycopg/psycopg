@@ -1779,7 +1779,7 @@ class PGresult:
         rv = impl.PQcopyResult(self._pgresult_ptr, flags)
         if not rv:
             raise e.OperationalError("PQcopyResult failed")
-        return PGresult(rv)
+        return PGresult(rv, self._pgconn)
 
 
 class PGcancelConn:
