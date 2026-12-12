@@ -123,6 +123,8 @@ static const uint64_t POW10_U64[20] = {
     10000000000000000000ULL
 };
     """
+    enum:
+        _Py_DEC_MINALLOC
     ctypedef uint64_t mpd_uint_t
     ctypedef int64_t mpd_ssize_t
     cdef struct mpd_t:
@@ -134,6 +136,7 @@ static const uint64_t POW10_U64[20] = {
         mpd_uint_t *data
     ctypedef struct PyDecObject:
         mpd_t dec
+        mpd_uint_t data[_Py_DEC_MINALLOC]
     enum:
         MPD_NEG
         MPD_INF
@@ -151,7 +154,7 @@ cdef inline tuple check_decimal_abi():
     The guard is first funneling/narrowing to avoid segfaults
     by memory access in the canary tests:
     - must be 64bit platform
-    - _decimal must be loaded (loaded implicitly by import in numeric.pyx)
+    - _decimal must be loaded
     - Decimal must point to _decimal.Decimal
     - _decimal must have __libmpdec_version__ attribute
     - Decimal size must match PyDecObject size
@@ -165,6 +168,7 @@ cdef inline tuple check_decimal_abi():
         return (False, None)
 
     # check whether _decimal is loaded and not something else
+    from decimal import Context, Decimal
     cdef object mod = sys.modules.get("_decimal")
     if mod is None:
         return (False, None)
@@ -197,8 +201,25 @@ cdef inline tuple check_decimal_abi():
     if (dec.flags & (MPD_SPECIAL | MPD_NEG)) != (MPD_INF | MPD_NEG):
         return (False, "mpd_t Infinity flag mismatch")
 
-    # canary 2: multi limb number with sign and exp
+    # canary 2: proper zero normalisation, inlined limbs
+    probe = Decimal("0000.000")
+    dec = &(<PyDecObject *>probe).dec
+    if (
+        dec.exp != -3 or
+        dec.digits != 1 or
+        dec.len != 1 or
+        dec.alloc != _Py_DEC_MINALLOC or
+        dec.data == NULL or
+        dec.data != (<PyDecObject *>probe).data or
+        dec.data[0] != 0
+    ):
+        return (False, "zero normalisation mismatch on string probe")
+
+    # canary 3: multi limb number with sign and exp
     # fingerprinting mpd_t members in order, low segfault risk
+    # limb count is <= _Py_DEC_MINALLOC, limbs get inlined:
+    #       probe.dec.alloc == _Py_DEC_MINALLOC
+    #       probe.dec.data == probe.data
     probe = Decimal("-12345678901234567890.12")
     dec = &(<PyDecObject *>probe).dec
     if (
@@ -206,24 +227,30 @@ cdef inline tuple check_decimal_abi():
         dec.exp != -2 or
         dec.digits != 22 or
         dec.len != 2 or
-        dec.alloc < 2 or
+        dec.alloc != _Py_DEC_MINALLOC or
         dec.data == NULL or
+        dec.data != (<PyDecObject *>probe).data or
         dec.data[0] != 4567890123456789012ULL or
         dec.data[1] != 123ULL
     ):
         return (False, "mpd_t memory layout mismatch on standard decimal probe")
 
-    # canary 3: 6 full 19-digit limbs (114 digits, heap allocated)
+    # canary 4: 6 full 19-digit limbs (114 digits, heap allocated)
     # tests limb size, limb padding and limb order
     # fingerprinting important mpd_t members, low segfault risk
     # fingerprinting heap data portions, high isolated segfault risk,
     #   but we end up here with a high confidence from all previous checks
+    # limb count is > _Py_DEC_MINALLOC, thus heap allocated:
+    #       probe.dec.alloc == exact limb count (libmpdec does no over allocation)
+    #       probe.dec.data != probe.data
     probe = Decimal("6" * 19 + "5" * 19 + "4" * 19 + "3" * 19 + "2" * 19 + "1" * 19)
     dec = &(<PyDecObject *>probe).dec
     if (
         dec.digits != 114 or
         dec.len != 6 or
+        dec.alloc != 6 or
         dec.data == NULL or
+        dec.data == (<PyDecObject *>probe).data or
         dec.data[0] != 1111111111111111111ULL or
         dec.data[1] != 2222222222222222222ULL or
         dec.data[2] != 3333333333333333333ULL or
@@ -232,6 +259,18 @@ cdef inline tuple check_decimal_abi():
         dec.data[5] != 6666666666666666666ULL
     ):
         return (False, "mpd_t limb layout mismatch on 114-digit probe")
+
+    # canary 5: zero normalisation after heap-sized arithmetic
+    ctx = Context(prec=100)
+    probe = ctx.subtract(Decimal("1" * 80), Decimal("1" * 80))
+    dec = &(<PyDecObject *>probe).dec
+    if (
+        dec.digits != 1 or
+        dec.len != 1 or
+        dec.data == NULL or
+        dec.data[0] != 0
+    ):
+        return (False, "zero normalisation mismatch on arithmetic probe")
 
     return (True, None)
 
@@ -251,6 +290,12 @@ cdef inline void write_8digits_be(uint8_t* dst, uint32_t val32) noexcept nogil:
         ((val32 // 10000U) << 16) | (val32 % 10000U)
     )
     memcpy(dst, &be_val, 4)
+
+
+cdef inline bint is_zero_block16(const uint8_t *p) noexcept nogil:
+    cdef uint16_t v
+    memcpy(&v, p, 2)
+    return v == 0
 
 
 @cython.cdivision(True)
@@ -303,6 +348,7 @@ cdef inline Py_ssize_t dump_decimal_to_numeric_binary_fast(
     dscale = <uint16_t>(-dec.exp) if dec.exp < 0 else 0
 
     # special case: zero
+    # NOTE: assumes proper zero normalisation to one limb in libmpdec
     if dec.len == 0 or (dec.len == 1 and dec.data[0] == 0):
         total_len = offset + 8
         if PyByteArray_GET_SIZE(rv) < total_len:
@@ -396,10 +442,11 @@ cdef inline Py_ssize_t dump_decimal_to_numeric_binary_fast(
         write_be16(digits_out + block_idx * 2, <uint16_t>acc)
 
     # trim right zeros
-    # NOTE: dont check for buffer underrun here, as zero is already handled above
     end = max_blocks
-    while digits_out[(end - 1) * 2] == 0 and digits_out[(end - 1) * 2 + 1] == 0:
+    while end > 0 and is_zero_block16(digits_out + (end - 1) * 2):
         end -= 1
+    if end == 0:
+        weight = 0
 
     # write header
     header = (
@@ -410,4 +457,5 @@ cdef inline Py_ssize_t dump_decimal_to_numeric_binary_fast(
     )
     write_be64(out, header)
 
+    # NOTE: end is the number of numeric digits (16bit blocks) after trimming
     return sizeof(uint64_t) + end * 2
