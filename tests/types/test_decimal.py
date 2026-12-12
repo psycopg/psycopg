@@ -121,7 +121,9 @@ def test_binary_dumper_exhaustive(conn, digits_len, exp, sign):
     val = Decimal(f"{sign}{pattern}e{exp}")
     cur = conn.cursor()
     cur.execute("select %b::text", (val,))
-    assert Decimal(cur.fetchone()[0]) == val
+    result = Decimal(cur.fetchone()[0])
+    assert result == val
+    assert result.compare(val).is_zero()
 
 
 @pytest.mark.usefixtures("dumper_cls")
@@ -131,7 +133,9 @@ def test_binary_dumper_trailing_zeros(conn, zeros_tail, exp):
     val = Decimal(f"12345{'0' * zeros_tail}e{exp}")
     cur = conn.cursor()
     cur.execute("select %b::text", (val,))
-    assert Decimal(cur.fetchone()[0]) == val
+    result = Decimal(cur.fetchone()[0])
+    assert result == val
+    assert result.compare(val).is_zero()
 
 
 @pytest.mark.usefixtures("dumper_cls")
@@ -214,16 +218,17 @@ def test_binary_dumper_edge_cases(conn, num, skip_huge_pydecimal):
     val = skip_huge_pydecimal(num)
     cur = conn.cursor()
     cur.execute("select %b::text", (val,))
-    fetched = skip_huge_pydecimal(cur.fetchone()[0])
+    result = skip_huge_pydecimal(cur.fetchone()[0])
     if val.is_nan():
         # rule: postgres truncates all NaN variants to NaN
-        assert fetched.is_nan()
+        assert result.is_nan()
     elif val.is_zero():
         # rule: postgres truncates different zero reprs to flat zero
         # with zeroed frac digits (frac not used in test column)
-        assert fetched == Decimal()
+        assert result.is_zero()
     else:
-        assert fetched == val
+        assert result == val
+        assert result.compare(val).is_zero()
 
 
 @pytest.mark.parametrize(
@@ -260,4 +265,6 @@ def test_binary_dumper_inherited_decimal(conn, dumper_cls, num):
     val = Money(num)
     cur = conn.cursor()
     cur.execute("select %b::text", (val,))
-    assert Money(cur.fetchone()[0]) == val
+    result = Money(cur.fetchone()[0])
+    assert result == val
+    assert result.compare(val).is_zero()
