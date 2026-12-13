@@ -10,11 +10,12 @@ from cpython.mem cimport PyMem_Free
 from libc.stdint cimport *
 from libc.string cimport memcpy, memset, strlen
 from cpython.dict cimport PyDict_GetItem, PyDict_SetItem
-from cpython.long cimport PyLong_AsLongLong, PyLong_FromLong, PyLong_FromLongLong
-from cpython.long cimport PyLong_FromString, PyLong_FromUnsignedLong
-from cpython.long cimport PyLong_FromUnsignedLongLong
+from cpython.long cimport PyLong_AsLongLong, PyLong_CheckExact, PyLong_FromLong
+from cpython.long cimport PyLong_FromLongLong, PyLong_FromString
+from cpython.long cimport PyLong_FromUnsignedLong, PyLong_FromUnsignedLongLong
 from cpython.bytes cimport PyBytes_AS_STRING, PyBytes_AsStringAndSize
 from cpython.float cimport PyFloat_AsDouble, PyFloat_FromDouble
+from cpython.object cimport PyObject_TypeCheck, PyTypeObject
 from cpython.unicode cimport PyUnicode_DecodeUTF8
 
 import sys
@@ -22,8 +23,36 @@ from decimal import Context, Decimal, DefaultContext
 
 from psycopg_c._psycopg cimport endian
 
+import warnings
+
 from psycopg import errors as e
 from psycopg._wrappers import Int2, Int4, Int8, IntNumeric
+
+from psycopg_c.types.mpdec cimport (
+    MAX_DSCALE,
+    MAX_PGDIGITS,
+    MAX_WEIGHT,
+    NUMERIC_NAN,
+    NUMERIC_NEG,
+    NUMERIC_NINF,
+    NUMERIC_PINF,
+    NUMERIC_POS,
+    check_decimal_abi,
+    dump_decimal_to_numeric_binary_fast,
+)
+
+
+cdef PyTypeObject *PyDec_Type = <PyTypeObject *>Decimal
+cdef bint _use_fast_decimal
+cdef str _decimal_abi_warning
+_use_fast_decimal, _decimal_abi_warning = check_decimal_abi()
+if _decimal_abi_warning is not None:
+    warnings.warn(
+        f"_decimal fastpath disabled ({_decimal_abi_warning}), "
+        "falling back to slower Decimal conversion",
+        RuntimeWarning,
+        stacklevel=2,
+    )
 
 
 cdef extern from "Python.h":
@@ -179,14 +208,15 @@ cdef extern from *:
 """
     const double BIT_PER_PGDIGIT
     const int DEC_DIGITS
-    const int NUMERIC_POS
-    const int NUMERIC_NEG
-    const int NUMERIC_NAN
-    const int NUMERIC_PINF
-    const int NUMERIC_NINF
-    const int MAX_WEIGHT
-    const int MAX_DSCALE
-    const int MAX_PGDIGITS
+    # commented out as imported above from mpdec.pxd
+    # const int NUMERIC_POS
+    # const int NUMERIC_NEG
+    # const int NUMERIC_NAN
+    # const int NUMERIC_PINF
+    # const int NUMERIC_NINF
+    # const int MAX_WEIGHT
+    # const int MAX_DSCALE
+    # const int MAX_PGDIGITS
 
 
 # The smallest integer that doesn't fit in a numeric (10_000 ** MAX_PGDIGITS).
@@ -567,8 +597,20 @@ cdef class NumericBinaryLoader(CLoader):
 
 
 @cython.final
-cdef class DecimalBinaryDumper(CDumper):
+cdef class DecimalBinaryDumperFast(CDumper):
+    format = PQ_BINARY
+    oid = oids.NUMERIC_OID
 
+    cdef Py_ssize_t cdump(self, obj, bytearray rv, Py_ssize_t offset) except -1:
+        if not PyObject_TypeCheck(obj, PyDec_Type):
+            raise TypeError(
+                f"class {type(self).__name__} cannot dump {type(obj).__name__}"
+            )
+        return dump_decimal_to_numeric_binary_fast(obj, rv, offset)
+
+
+@cython.final
+cdef class DecimalBinaryDumperSlow(CDumper):
     format = PQ_BINARY
     oid = oids.NUMERIC_OID
 
@@ -610,21 +652,47 @@ cdef class NumericDumper(_MixedNumericDumper):
 
 
 @cython.final
-cdef class NumericBinaryDumper(_MixedNumericDumper):
-
+cdef class NumericBinaryDumperFast(_MixedNumericDumper):
     format = PQ_BINARY
 
     cdef Py_ssize_t cdump(self, obj, bytearray rv, Py_ssize_t offset) except -1:
-        if type(obj) is int:
-            return dump_int_to_numeric_binary(obj, rv, offset)
-        elif isinstance(obj, Decimal):
+        if PyObject_TypeCheck(obj, PyDec_Type):
+            return dump_decimal_to_numeric_binary_fast(obj, rv, offset)
+        if not PyLong_CheckExact(obj):
+            if isinstance(obj, _int_classes):
+                obj = int(obj)
+            else:
+                raise TypeError(
+                    f"class {type(self).__name__} cannot dump {type(obj).__name__}"
+                )
+        return dump_int_to_numeric_binary(obj, rv, offset)
+
+
+@cython.final
+cdef class NumericBinaryDumperSlow(_MixedNumericDumper):
+    format = PQ_BINARY
+
+    cdef Py_ssize_t cdump(self, obj, bytearray rv, Py_ssize_t offset) except -1:
+        if isinstance(obj, Decimal):
             return dump_decimal_to_numeric_binary(obj, rv, offset)
-        elif isinstance(obj, _int_classes):
-            return dump_int_to_numeric_binary(int(obj), rv, offset)
-        else:
-            raise TypeError(
-                f"class {type(self).__name__} cannot dump {type(obj).__name__}"
-            )
+        if not PyLong_CheckExact(obj):
+            if isinstance(obj, _int_classes):
+                obj = int(obj)
+            else:
+                raise TypeError(
+                    f"class {type(self).__name__} cannot dump {type(obj).__name__}"
+                )
+        return dump_int_to_numeric_binary(obj, rv, offset)
+
+
+if _use_fast_decimal:
+    DecimalBinaryDumper = DecimalBinaryDumperFast
+    NumericBinaryDumper = NumericBinaryDumperFast
+else:
+    DecimalBinaryDumper = DecimalBinaryDumperSlow
+    NumericBinaryDumper = NumericBinaryDumperSlow
+    del globals()["DecimalBinaryDumperFast"]
+    del globals()["NumericBinaryDumperFast"]
 
 
 cdef Py_ssize_t dump_decimal_to_text(obj, bytearray rv, Py_ssize_t offset) except -1:
