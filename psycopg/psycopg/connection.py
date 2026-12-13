@@ -33,7 +33,6 @@ from .conninfo import conninfo_attempts, conninfo_to_dict, make_conninfo
 from .conninfo import timeout_from_conninfo
 from ._pipeline import Pipeline
 from ._encodings import conninfo_encoding
-from .generators import notifies
 from .transaction import Transaction
 from ._capabilities import capabilities
 from ._server_cursor import ServerCursor
@@ -55,6 +54,10 @@ INTRANS = pq.TransactionStatus.INTRANS
 _INTERRUPTED = (KeyboardInterrupt, SystemExit)
 
 logger = logging.getLogger("psycopg")
+
+# Time to wait, on close(), for a running query to be cancelled and for whoever
+# was running it to release the connection.
+_CLOSE_TIMEOUT = 5.0
 
 
 class Connection(BaseConnection[Row]):
@@ -229,9 +232,40 @@ class Connection(BaseConnection[Row]):
 
         self._closed = True
 
-        # TODO: maybe send a cancel on close, if the connection is ACTIVE?
+        locked = False
+        try:
+            locked = self._lock_to_close()
+        finally:
+            try:
+                self.pgconn.finish()
+            finally:
+                if locked:
+                    self.lock.release()
 
-        self.pgconn.finish()
+    def _lock_to_close(self) -> bool:
+        """
+        Acquire the connection lock in order to close the connection.
+
+        Return `!True` if the lock was acquired. Don't wait forever for it: if
+        someone else is using the connection the caller will close it anyway.
+        """
+        if self.lock.acquire(blocking=False):
+            return True
+
+        # Someone is using the connection. Cancel the query they are running,
+        # if any, and give them the time to receive the error and to release
+        # the connection. Who is waiting in `notifies()` will notice that the
+        # connection is closed.
+        if self.pgconn.transaction_status == ACTIVE:
+            self._try_cancel(timeout=_CLOSE_TIMEOUT)
+
+        if self.lock.acquire(timeout=_CLOSE_TIMEOUT):
+            return True
+
+        logger.warning(
+            "%s still in use after %s sec: closing it anyway", self, _CLOSE_TIMEOUT
+        )
+        return False
 
     @overload
     def cursor(self, *, binary: bool = False) -> Cursor[Row]: ...
@@ -443,7 +477,7 @@ class Connection(BaseConnection[Row]):
                         else:
                             remaining = None
                         try:
-                            pgns = self.wait(notifies(self.pgconn), timeout=remaining)
+                            pgns = self.wait(self._notifies_gen(), timeout=remaining)
                         except e._WaitTimeout:
                             break
                         except e._NO_TRACEBACK as ex:

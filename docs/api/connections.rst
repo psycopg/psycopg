@@ -77,6 +77,15 @@ The `!Connection` class
 
     .. automethod:: close
 
+        If the connection is in use somewhere else, for example by a query
+        running in another thread, the query is cancelled and `!close()` waits
+        a few seconds for the connection to be released, before closing it.
+
+        .. versionchanged:: 3.4
+
+            A running query is cancelled. Previously the query was left
+            running on the server.
+
         .. note::
 
             You can use::
@@ -497,6 +506,15 @@ The `!AsyncConnection` class
             function is used.
 
     .. automethod:: close
+
+        If the connection is in use somewhere else, for example by a query
+        running in another task, the query is cancelled and `!close()` waits
+        a few seconds for the connection to be released, before closing it.
+
+        .. versionchanged:: 3.4
+
+            A running query is cancelled. Previously the query was left
+            running on the server.
 
         .. note:: You can use ``async with`` to close the connection
             automatically when the block is exited, but be careful about

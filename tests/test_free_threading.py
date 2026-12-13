@@ -4,6 +4,7 @@ import time
 import sysconfig
 import threading
 import subprocess as sp
+from random import random
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -344,6 +345,25 @@ def test_notify_handlers_concurrent(conn_cls, conn, dsn):
     run_threads(work, nthreads)
     conn.execute("select 1")
     assert sorted(received) == list(range(nnotifies))
+
+
+@pytest.mark.slow
+def test_close_while_querying(conn_cls, dsn):
+    # Closing a connection used by other threads makes their queries fail
+    # with a clean error.
+    def work(conn, i):
+        if i == 0:
+            time.sleep(random() * 0.005)
+            conn.close()
+        else:
+            with pytest.raises(psycopg.OperationalError):
+                while True:
+                    conn.execute("select generate_series(1, 100)").fetchall()
+
+    for _ in range(50):
+        conn = conn_cls.connect(dsn, autocommit=True)
+        run_threads(lambda i: work(conn, i), 4)
+        assert conn.closed
 
 
 @pytest.mark.slow

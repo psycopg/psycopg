@@ -28,7 +28,6 @@ from ._acompat import ALock
 from .conninfo import conninfo_attempts_async, conninfo_to_dict, make_conninfo
 from .conninfo import timeout_from_conninfo
 from ._encodings import conninfo_encoding
-from .generators import notifies
 from .transaction import AsyncTransaction
 from .cursor_async import AsyncCursor
 from ._capabilities import capabilities
@@ -59,6 +58,10 @@ else:
     _INTERRUPTED = (KeyboardInterrupt, SystemExit)
 
 logger = logging.getLogger("psycopg")
+
+# Time to wait, on close(), for a running query to be cancelled and for whoever
+# was running it to release the connection.
+_CLOSE_TIMEOUT = 5.0
 
 
 class AsyncConnection(BaseConnection[Row]):
@@ -250,9 +253,53 @@ class AsyncConnection(BaseConnection[Row]):
 
         self._closed = True
 
-        # TODO: maybe send a cancel on close, if the connection is ACTIVE?
+        locked = False
+        try:
+            locked = await self._lock_to_close()
+        finally:
+            try:
+                self.pgconn.finish()
+            finally:
+                if locked:
+                    self.lock.release()
 
-        self.pgconn.finish()
+    async def _lock_to_close(self) -> bool:
+        """
+        Acquire the connection lock in order to close the connection.
+
+        Return `!True` if the lock was acquired. Don't wait forever for it: if
+        someone else is using the connection the caller will close it anyway.
+        """
+        if True:  # ASYNC
+            if not self.lock.locked():
+                await self.lock.acquire()
+                return True
+        else:
+            if self.lock.acquire(blocking=False):
+                return True
+
+        # Someone is using the connection. Cancel the query they are running,
+        # if any, and give them the time to receive the error and to release
+        # the connection. Who is waiting in `notifies()` will notice that the
+        # connection is closed.
+        if self.pgconn.transaction_status == ACTIVE:
+            await self._try_cancel(timeout=_CLOSE_TIMEOUT)
+
+        if True:  # ASYNC
+            try:
+                await asyncio.wait_for(self.lock.acquire(), _CLOSE_TIMEOUT)
+            except TimeoutError:
+                pass
+            else:
+                return True
+        else:
+            if self.lock.acquire(timeout=_CLOSE_TIMEOUT):
+                return True
+
+        logger.warning(
+            "%s still in use after %s sec: closing it anyway", self, _CLOSE_TIMEOUT
+        )
+        return False
 
     @overload
     def cursor(self, *, binary: bool = False) -> AsyncCursor[Row]: ...
@@ -476,7 +523,7 @@ class AsyncConnection(BaseConnection[Row]):
                             remaining = None
                         try:
                             pgns = await self.wait(
-                                notifies(self.pgconn), timeout=remaining
+                                self._notifies_gen(), timeout=remaining
                             )
                         except e._WaitTimeout:
                             break

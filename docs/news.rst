@@ -35,6 +35,10 @@ Psycopg 3.4.0 (unreleased)
 
 .. rubric:: Other changes
 
+- `Connection.close()` cancels a query running on the connection, for example
+  in another thread, and waits for the connection to be released. Previously
+  the query was left running on the server and the other thread might have
+  received inconsistent errors (:ticket:`#608`).
 - Fix registering adapters and types from several threads at the same time,
   which might lose some of them (:ticket:`#1095`).
 - Add several missing libpq functions (:ticket:`#1500`).

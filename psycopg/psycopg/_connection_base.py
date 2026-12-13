@@ -324,6 +324,14 @@ class BaseConnection(Generic[Row]):
         cancel_conn.start()
         yield from generators.cancel(cancel_conn)
 
+    def _notifies_gen(self) -> PQGen[list[pq.PGnotify]]:
+        """
+        Generator waiting for notifications from the server.
+
+        Stop waiting if the connection is closed by someone else.
+        """
+        return generators.notifies(self.pgconn, stop=lambda: self._closed)
+
     def add_notice_handler(self, callback: NoticeHandler) -> None:
         """
         Register a callable to be invoked when a notice message is received.

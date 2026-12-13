@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import logging
 from collections import deque
+from collections.abc import Callable
 
 from . import errors as e
 from . import pq
@@ -301,14 +302,20 @@ def _consume_notifies(pgconn: PGconn) -> None:
             pgconn.notify_handler(n)
 
 
-def notifies(pgconn: PGconn) -> PQGen[list[pq.PGnotify]]:
+def notifies(
+    pgconn: PGconn, stop: Callable[[], bool] | None = None
+) -> PQGen[list[pq.PGnotify]]:
     """
     Generator waiting for data from the server and returning the notifications.
 
     The generator waits indefinitely: use the wait function `!timeout` to stop.
+
+    If `!stop` is specified, call it periodically while waiting, and fail if
+    it returns `!True`.
     """
     while not (yield WAIT_R):
-        continue
+        if stop and stop():
+            raise e.OperationalError("the connection is closed")
     pgconn.consume_input()
 
     ns = []

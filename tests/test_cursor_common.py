@@ -871,7 +871,9 @@ def test_stream_error_python_consumed(conn):
 
 
 @pytest.mark.parametrize("autocommit", [False, True])
-def test_stream_close(conn, autocommit):
+def test_stream_close(conn, autocommit, monkeypatch):
+    # The connection is locked by stream(): don't wait long to close it.
+    monkeypatch.setattr(psycopg.connection, "_CLOSE_TIMEOUT", 0.1)
     conn.set_autocommit(autocommit)
     cur = conn.cursor()
     with pytest.raises(psycopg.OperationalError):
