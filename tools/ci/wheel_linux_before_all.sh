@@ -22,10 +22,7 @@ case "$ID" in
         if [ "$AUDITWHEEL_ARCH" != 'aarch64' ]; then
             echo "deb http://apt.postgresql.org/pub/repos/apt $VERSION_CODENAME-pgdg main" \
                 > /etc/apt/sources.list.d/pgdg.list
-            # TODO: On 2021-11-09 curl fails on 'ppc64le' with:
-            #   curl: (60) SSL certificate problem: certificate has expired
-            # Test again later if -k can be removed.
-            curl -fsSLk https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+            curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
                 > /etc/apt/trusted.gpg.d/postgresql.asc
         fi
 

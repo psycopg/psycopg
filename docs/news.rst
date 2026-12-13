@@ -39,6 +39,7 @@ Psycopg 3.4.0 (unreleased)
 - List dumping to arrays ported to C, resulting in 3 to 20x speedup
   (:ticket:`#1539`).
 - Drop support for Python 3.10 (:ticket:`#1546`).
+- Drop binary wheels for ppc64le and riscv64 (:ticket:`#1558`).
 
 
 Psycopg 3.3.11 (unreleased)
