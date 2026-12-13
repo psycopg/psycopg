@@ -44,6 +44,9 @@ Psycopg 3.4.0 (unreleased)
 Psycopg 3.3.11 (unreleased)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+- Fix the first use from several threads of a dumper registered by class
+  name, such as the `~uuid.UUID` one, which might fail with "cannot adapt
+  type" (from :ticket:`#1095`).
 - Release the query result when a cursor is closed. Previously it was kept in
   memory as long as the cursor object was alive (:ticket:`#1547`).
 - Fix `ClientCursor.mogrify()` discarding the results of a previous query
