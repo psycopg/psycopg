@@ -37,6 +37,22 @@ class TestMultirangeObject:
         assert mr[2] == Range(50, 60)
         assert mr[-2] == Range(30, 40)
 
+    def test_index_protocol(self):
+        class Last:
+            def __index__(self) -> int:
+                return -1
+
+        mr = Multirange([Range(10, 20), Range(30, 40)])
+        with pytest.raises(TypeError):
+            mr[Last()] = [Range(31, 41)]  # type: ignore[call-overload]
+        assert mr[Last()] == Range(30, 40)
+        mr[Last()] = Range(31, 41)
+        assert mr[-1] == Range(31, 41)
+        assert mr[: Last()] == Multirange([Range(10, 20)])
+        mr.insert(Last(), Range(21, 30))
+        del mr[Last()]
+        assert mr == Multirange([Range(10, 20), Range(21, 30)])
+
     def test_bad_type(self):
         with pytest.raises(TypeError):
             Multirange(Range(10, 20))  # type: ignore[arg-type]

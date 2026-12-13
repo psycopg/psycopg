@@ -6,7 +6,7 @@ Support for multirange types adaptation.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Generic, overload
+from typing import TYPE_CHECKING, Any, Generic, SupportsIndex, overload
 from decimal import Decimal
 from datetime import date, datetime
 from functools import cache
@@ -89,31 +89,30 @@ class Multirange(MutableSequence[Range[T]]):
         return f"{{{', '.join(map(str, self._ranges))}}}"
 
     @overload
-    def __getitem__(self, index: int) -> Range[T]: ...
+    def __getitem__(self, index: SupportsIndex) -> Range[T]: ...
 
     @overload
     def __getitem__(self, index: slice) -> Multirange[T]: ...
 
-    def __getitem__(self, index: int | slice) -> Range[T] | Multirange[T]:
-        if isinstance(index, int):
-            return self._ranges[index]
-        else:
+    def __getitem__(self, index: SupportsIndex | slice) -> Range[T] | Multirange[T]:
+        if isinstance(index, slice):
             return Multirange(self._ranges[index])
+        else:
+            return self._ranges[index]
 
     def __len__(self) -> int:
         return len(self._ranges)
 
     @overload
-    def __setitem__(self, index: int, value: Range[T]) -> None: ...
+    def __setitem__(self, index: SupportsIndex, value: Range[T]) -> None: ...
 
     @overload
     def __setitem__(self, index: slice, value: Iterable[Range[T]]) -> None: ...
 
     def __setitem__(
-        self, index: int | slice, value: Range[T] | Iterable[Range[T]]
+        self, index: SupportsIndex | slice, value: Range[T] | Iterable[Range[T]]
     ) -> None:
-        if isinstance(index, int):
-            self._check_type(value)
+        if not isinstance(index, slice):
             self._ranges[index] = self._check_type(value)
         elif not isinstance(value, Iterable):
             raise TypeError("can only assign an iterable")
@@ -121,10 +120,10 @@ class Multirange(MutableSequence[Range[T]]):
             value = map(self._check_type, value)
             self._ranges[index] = value
 
-    def __delitem__(self, index: int | slice) -> None:
+    def __delitem__(self, index: SupportsIndex | slice) -> None:
         del self._ranges[index]
 
-    def insert(self, index: int, value: Range[T]) -> None:
+    def insert(self, index: SupportsIndex, value: Range[T]) -> None:
         self._ranges.insert(index, self._check_type(value))
 
     def __eq__(self, other: Any) -> bool:
