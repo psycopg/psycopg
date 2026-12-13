@@ -18,6 +18,8 @@ Psycopg 3.4.0 (unreleased)
 - Add support for :ref:`OAuth authentication <oauth>`: the
   `pq.set_auth_data_hook()` function allows a program to provide OAuth tokens
   and to display the device authorization prompt (:ticket:`#1162`).
+- Add support for :ref:`free-threaded Python <free-threading>` builds, from
+  Python 3.14, including binary packages (:ticket:`#1095`).
 - Add `~psycopg.types.datetime.register_infinity_adapters()` to map between
   Python min/max dates and PostgreSQL infinity (:ticket:`#1368`).
 - Add `~types.catalog.Lsn`, `~types.catalog.Xid`, `~types.catalog.Xid8`,
