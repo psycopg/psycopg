@@ -11,15 +11,15 @@ from cpython.mem cimport PyMem_Free
 from libc.stdint cimport *
 from libc.string cimport memcpy, memset, strlen
 from cpython.dict cimport PyDict_GetItem, PyDict_SetItem
-from cpython.long cimport PyLong_AsLong, PyLong_AsLongLong, PyLong_Check
-from cpython.long cimport PyLong_CheckExact, PyLong_FromLong, PyLong_FromLongLong
-from cpython.long cimport PyLong_FromString, PyLong_FromUnsignedLong
-from cpython.long cimport PyLong_FromUnsignedLongLong
+from cpython.long cimport PyLong_AsLongLong, PyLong_Check, PyLong_CheckExact
+from cpython.long cimport PyLong_FromLong, PyLong_FromLongLong, PyLong_FromString
+from cpython.long cimport PyLong_FromUnsignedLong, PyLong_FromUnsignedLongLong
 from cpython.bytes cimport PyBytes_AS_STRING, PyBytes_AsStringAndSize
 from cpython.float cimport PyFloat_AsDouble, PyFloat_FromDouble
 from cpython.tuple cimport PyTuple_Check, PyTuple_GET_ITEM, PyTuple_GET_SIZE
 from cpython.object cimport PyObject_TypeCheck, PyTypeObject
 from cpython.unicode cimport PyUnicode_Check, PyUnicode_DecodeUTF8
+from cpython.sequence cimport PySequence_Fast_GET_SIZE, PySequence_Fast_ITEMS
 from cpython.sequence cimport PySequence_Tuple
 
 import sys
@@ -727,11 +727,16 @@ static const int pydigit_weights[] = {1000, 100, 10, 1};
     const int[4] pydigit_weights
 
 
-cdef inline int get_digit(tuple digits, Py_ssize_t idx) except -1:
-    cdef unsigned long digit = <unsigned long>PyLong_AsLong(
-        <object>PyTuple_GET_ITEM(digits, idx)
-    )
-    if digit > 9:
+cdef extern from "Python.h":
+    # without except: handled explicitly with PyErr_Occurred
+    long PyLong_AsLong_ptr "PyLong_AsLong"(PyObject *obj)
+    # without except: handled by prior PyLong_Check
+    long PyLong_AsLongAndOverflow(object obj, int *overflow)
+
+
+cdef inline int get_digit(PyObject **items, Py_ssize_t idx) except -1:
+    cdef unsigned long digit = <unsigned long>PyLong_AsLong_ptr(items[idx])
+    if cython.unlikely(digit > 9):
         # handle something not int-like
         if PyErr_Occurred():
             return -1
@@ -753,23 +758,16 @@ cdef Py_ssize_t dump_decimal_to_numeric_binary(
 
     if not PyTuple_Check(t) or PyTuple_GET_SIZE(t) != 3:
         raise e.DataError(f"unexpected result from as_tuple(): {t!r}")
-    cdef long raw_sign = PyLong_AsLong(<object>PyTuple_GET_ITEM(t, 0))
+    cdef long raw_sign = PyLong_AsLong_ptr(PyTuple_GET_ITEM(t, 0))
     if (<unsigned long>raw_sign) >= 2:
         if PyErr_Occurred():
             return -1
         raise e.DataError(f"invalid decimal sign: {raw_sign}")
     cdef uint16_t sign = NUMERIC_NEG if raw_sign else NUMERIC_POS
     cdef object digits_obj = <object>PyTuple_GET_ITEM(t, 1)
-    cdef tuple digits
-    if PyTuple_Check(digits_obj):
-        digits = <tuple>digits_obj
-    else:
-        # defensive: in case a custom Decimal uses
-        # list or iterator for digits tuple
-        digits = PySequence_Tuple(digits_obj)
     cdef object pyexp = <object>PyTuple_GET_ITEM(t, 2)
 
-    if not PyLong_Check(pyexp):
+    if cython.unlikely(not PyLong_Check(pyexp)):
         if not PyUnicode_Check(pyexp):
             raise e.DataError(f"invalid decimal exp: {pyexp!r}")
         # Handle inf, nan
@@ -785,28 +783,37 @@ cdef Py_ssize_t dump_decimal_to_numeric_binary(
         memcpy(out, &header, sizeof(header))
         return sizeof(header)
 
-    cdef Py_ssize_t ndigits = PyTuple_GET_SIZE(digits)
+    if cython.unlikely(not PyTuple_Check(digits_obj)):
+        # defensive: in case a custom Decimal uses
+        # list or iterator for digits tuple
+        digits_obj = PySequence_Tuple(digits_obj)
+    cdef PyObject **digits = PySequence_Fast_ITEMS(digits_obj)
+    cdef Py_ssize_t ndigits = PySequence_Fast_GET_SIZE(digits_obj)
 
     # Find the last nonzero digit
     cdef Py_ssize_t nzdigits = ndigits
     while nzdigits > 0 and get_digit(digits, nzdigits - 1) == 0:
         nzdigits -= 1
 
-    # Check the exponent before converting it to a C integer, in order to fail
-    # with a DataError, not an OverflowError, on absurd values. The dscale
-    # check is exact; the weight is checked exactly further down.
+    cdef int overflow = 0
+    cdef Py_ssize_t exp = <Py_ssize_t>PyLong_AsLongAndOverflow(pyexp, &overflow)
+    if cython.unlikely(overflow != 0):
+        # got an absurd exp, we simply set exp out of bounds,
+        # so the range checks below raise the appropriate DataError
+        exp = -MAX_DSCALE - 1 if overflow < 0 else MAX_PGDIGITS * DEC_DIGITS + 1
+
     cdef Py_ssize_t dscale
-    if pyexp <= 0:
-        if -pyexp > MAX_DSCALE:
+    if exp <= 0:
+        if exp < -MAX_DSCALE:
             raise e.DataError(
                 "decimal too precise for PostgreSQL numeric binary format"
                 f" (maximum {MAX_DSCALE} digits after the decimal point)"
             )
-        dscale = -pyexp
+        dscale = -exp
     else:
         dscale = 0
         # A zero has no weight, so any exponent is acceptable for it.
-        if nzdigits and pyexp > MAX_PGDIGITS * DEC_DIGITS:
+        if nzdigits and exp > MAX_PGDIGITS * DEC_DIGITS:
             raise e.DataError(
                 "decimal too large for PostgreSQL numeric binary format"
                 f" (maximum {MAX_PGDIGITS} base-10000 digits)"
@@ -820,9 +827,6 @@ cdef Py_ssize_t dump_decimal_to_numeric_binary(
         memcpy(out, &header, sizeof(header))
         return sizeof(header)
 
-    # Converting the exponent is safe now: an exponent too large has been
-    # either rejected above or returned as a zero.
-    cdef Py_ssize_t exp = pyexp
     if exp > 0:
         # align the py digits to the pg digits if there's some py exponent
         ndigits += exp % DEC_DIGITS
