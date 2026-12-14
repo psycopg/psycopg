@@ -6,24 +6,57 @@ Cython adapters for numeric types.
 
 cimport cython
 from libc.math cimport isinf
+from cpython.exc cimport PyErr_Occurred
 from cpython.mem cimport PyMem_Free
 from libc.stdint cimport *
 from libc.string cimport memcpy, memset, strlen
 from cpython.dict cimport PyDict_GetItem, PyDict_SetItem
-from cpython.long cimport PyLong_AsLongLong, PyLong_FromLong, PyLong_FromLongLong
-from cpython.long cimport PyLong_FromString, PyLong_FromUnsignedLong
-from cpython.long cimport PyLong_FromUnsignedLongLong
+from cpython.long cimport PyLong_AsLongLong, PyLong_Check, PyLong_CheckExact
+from cpython.long cimport PyLong_FromLong, PyLong_FromLongLong, PyLong_FromString
+from cpython.long cimport PyLong_FromUnsignedLong, PyLong_FromUnsignedLongLong
 from cpython.bytes cimport PyBytes_AS_STRING, PyBytes_AsStringAndSize
 from cpython.float cimport PyFloat_AsDouble, PyFloat_FromDouble
-from cpython.unicode cimport PyUnicode_DecodeUTF8
+from cpython.tuple cimport PyTuple_Check, PyTuple_GET_ITEM, PyTuple_GET_SIZE
+from cpython.object cimport PyObject_TypeCheck, PyTypeObject
+from cpython.unicode cimport PyUnicode_Check, PyUnicode_DecodeUTF8
+from cpython.sequence cimport PySequence_Fast_GET_SIZE, PySequence_Fast_ITEMS
+from cpython.sequence cimport PySequence_Tuple
 
 import sys
 from decimal import Context, Decimal, DefaultContext
 
 from psycopg_c._psycopg cimport endian
 
+import warnings
+
 from psycopg import errors as e
 from psycopg._wrappers import Int2, Int4, Int8, IntNumeric
+
+from psycopg_c.types.mpdec cimport (
+    MAX_DSCALE,
+    MAX_PGDIGITS,
+    MAX_WEIGHT,
+    NUMERIC_NAN,
+    NUMERIC_NEG,
+    NUMERIC_NINF,
+    NUMERIC_PINF,
+    NUMERIC_POS,
+    check_decimal_abi,
+    dump_decimal_to_numeric_binary_fast,
+)
+
+
+cdef PyTypeObject *PyDec_Type = <PyTypeObject *>Decimal
+cdef bint _use_fast_decimal
+cdef str _decimal_abi_warning
+_use_fast_decimal, _decimal_abi_warning = check_decimal_abi()
+if _decimal_abi_warning is not None:
+    warnings.warn(
+        f"_decimal fastpath disabled ({_decimal_abi_warning}), "
+        "falling back to slower Decimal conversion",
+        RuntimeWarning,
+        stacklevel=2,
+    )
 
 
 cdef extern from "Python.h":
@@ -179,14 +212,15 @@ cdef extern from *:
 """
     const double BIT_PER_PGDIGIT
     const int DEC_DIGITS
-    const int NUMERIC_POS
-    const int NUMERIC_NEG
-    const int NUMERIC_NAN
-    const int NUMERIC_PINF
-    const int NUMERIC_NINF
-    const int MAX_WEIGHT
-    const int MAX_DSCALE
-    const int MAX_PGDIGITS
+    # commented out as imported above from mpdec.pxd
+    # const int NUMERIC_POS
+    # const int NUMERIC_NEG
+    # const int NUMERIC_NAN
+    # const int NUMERIC_PINF
+    # const int NUMERIC_NINF
+    # const int MAX_WEIGHT
+    # const int MAX_DSCALE
+    # const int MAX_PGDIGITS
 
 
 # The smallest integer that doesn't fit in a numeric (10_000 ** MAX_PGDIGITS).
@@ -567,8 +601,20 @@ cdef class NumericBinaryLoader(CLoader):
 
 
 @cython.final
-cdef class DecimalBinaryDumper(CDumper):
+cdef class DecimalBinaryDumperFast(CDumper):
+    format = PQ_BINARY
+    oid = oids.NUMERIC_OID
 
+    cdef Py_ssize_t cdump(self, obj, bytearray rv, Py_ssize_t offset) except -1:
+        if not PyObject_TypeCheck(obj, PyDec_Type):
+            raise TypeError(
+                f"class {type(self).__name__} cannot dump {type(obj).__name__}"
+            )
+        return dump_decimal_to_numeric_binary_fast(obj, rv, offset)
+
+
+@cython.final
+cdef class DecimalBinaryDumperSlow(CDumper):
     format = PQ_BINARY
     oid = oids.NUMERIC_OID
 
@@ -610,21 +656,47 @@ cdef class NumericDumper(_MixedNumericDumper):
 
 
 @cython.final
-cdef class NumericBinaryDumper(_MixedNumericDumper):
-
+cdef class NumericBinaryDumperFast(_MixedNumericDumper):
     format = PQ_BINARY
 
     cdef Py_ssize_t cdump(self, obj, bytearray rv, Py_ssize_t offset) except -1:
-        if type(obj) is int:
-            return dump_int_to_numeric_binary(obj, rv, offset)
-        elif isinstance(obj, Decimal):
+        if PyObject_TypeCheck(obj, PyDec_Type):
+            return dump_decimal_to_numeric_binary_fast(obj, rv, offset)
+        if not PyLong_CheckExact(obj):
+            if isinstance(obj, _int_classes):
+                obj = int(obj)
+            else:
+                raise TypeError(
+                    f"class {type(self).__name__} cannot dump {type(obj).__name__}"
+                )
+        return dump_int_to_numeric_binary(obj, rv, offset)
+
+
+@cython.final
+cdef class NumericBinaryDumperSlow(_MixedNumericDumper):
+    format = PQ_BINARY
+
+    cdef Py_ssize_t cdump(self, obj, bytearray rv, Py_ssize_t offset) except -1:
+        if isinstance(obj, Decimal):
             return dump_decimal_to_numeric_binary(obj, rv, offset)
-        elif isinstance(obj, _int_classes):
-            return dump_int_to_numeric_binary(int(obj), rv, offset)
-        else:
-            raise TypeError(
-                f"class {type(self).__name__} cannot dump {type(obj).__name__}"
-            )
+        if not PyLong_CheckExact(obj):
+            if isinstance(obj, _int_classes):
+                obj = int(obj)
+            else:
+                raise TypeError(
+                    f"class {type(self).__name__} cannot dump {type(obj).__name__}"
+                )
+        return dump_int_to_numeric_binary(obj, rv, offset)
+
+
+if _use_fast_decimal:
+    DecimalBinaryDumper = DecimalBinaryDumperFast
+    NumericBinaryDumper = NumericBinaryDumperFast
+else:
+    DecimalBinaryDumper = DecimalBinaryDumperSlow
+    NumericBinaryDumper = NumericBinaryDumperSlow
+    del globals()["DecimalBinaryDumperFast"]
+    del globals()["NumericBinaryDumperFast"]
 
 
 cdef Py_ssize_t dump_decimal_to_text(obj, bytearray rv, Py_ssize_t offset) except -1:
@@ -655,85 +727,106 @@ static const int pydigit_weights[] = {1000, 100, 10, 1};
     const int[4] pydigit_weights
 
 
+cdef extern from "Python.h":
+    # without except: handled explicitly with PyErr_Occurred
+    long PyLong_AsLong_ptr "PyLong_AsLong"(PyObject *obj)
+    # without except: handled by prior PyLong_Check
+    long PyLong_AsLongAndOverflow(object obj, int *overflow)
+
+
+cdef inline int get_digit(PyObject **items, Py_ssize_t idx) except -1:
+    cdef unsigned long digit = <unsigned long>PyLong_AsLong_ptr(items[idx])
+    if cython.unlikely(digit > 9):
+        # handle something not int-like
+        if PyErr_Occurred():
+            return -1
+        # digit was not in range 0..9
+        raise e.DataError(f"invalid decimal digit: {<long>digit}")
+    return <int>digit
+
+
 @cython.cdivision(True)
 cdef Py_ssize_t dump_decimal_to_numeric_binary(
     obj, bytearray rv, Py_ssize_t offset
 ) except -1:
-
-    # TODO: this implementation is about 30% slower than the text dump.
-    # This might be probably optimised by accessing the C structure of
-    # the Decimal object, if available, which would save the creation of
-    # several intermediate Python objects (the DecimalTuple, the digits
-    # tuple, and then accessing them).
-
-    cdef object t = obj.as_tuple()
-    cdef int sign = t[0]
-    cdef tuple digits = t[1]
+    cdef uint8_t *out
     cdef uint16_t *buf
-    cdef uint16_t behead[4]
-    cdef Py_ssize_t length
-
-    cdef object pyexp = t[2]
+    cdef uint64_t header
+    cdef Py_ssize_t length, i
     cdef const char *bexp
+    cdef object t = obj.as_tuple()
 
-    if not isinstance(pyexp, int):
+    if not PyTuple_Check(t) or PyTuple_GET_SIZE(t) != 3:
+        raise e.DataError(f"unexpected result from as_tuple(): {t!r}")
+    cdef long raw_sign = PyLong_AsLong_ptr(PyTuple_GET_ITEM(t, 0))
+    if (<unsigned long>raw_sign) >= 2:
+        if PyErr_Occurred():
+            return -1
+        raise e.DataError(f"invalid decimal sign: {raw_sign}")
+    cdef uint16_t sign = NUMERIC_NEG if raw_sign else NUMERIC_POS
+    cdef object digits_obj = <object>PyTuple_GET_ITEM(t, 1)
+    cdef object pyexp = <object>PyTuple_GET_ITEM(t, 2)
+
+    if cython.unlikely(not PyLong_Check(pyexp)):
+        if not PyUnicode_Check(pyexp):
+            raise e.DataError(f"invalid decimal exp: {pyexp!r}")
         # Handle inf, nan
-        buf = <uint16_t *>CDumper.ensure_size(rv, offset, sizeof(behead))
-        behead[0] = 0
-        behead[1] = 0
-        behead[3] = 0
+        out = <uint8_t *>CDumper.ensure_size(rv, offset, sizeof(header))
         bexp = PyUnicode_AsUTF8(pyexp)
         if bexp[0] == b'n' or bexp[0] == b'N':
-            behead[2] = endian.htobe16(NUMERIC_NAN)
+            sign = NUMERIC_NAN
         elif bexp[0] == b'F':
-            if sign:
-                behead[2] = endian.htobe16(NUMERIC_NINF)
-            else:
-                behead[2] = endian.htobe16(NUMERIC_PINF)
+            sign = NUMERIC_NINF if sign else NUMERIC_PINF
         else:
             raise e.DataError(f"unexpected decimal exponent: {pyexp}")
-        memcpy(buf, behead, sizeof(behead))
-        return sizeof(behead)
+        header = endian.htobe64(<uint64_t>sign << 16)
+        memcpy(out, &header, sizeof(header))
+        return sizeof(header)
 
-    cdef Py_ssize_t ndigits = len(digits)
+    if cython.unlikely(not PyTuple_Check(digits_obj)):
+        # defensive: in case a custom Decimal uses
+        # list or iterator for digits tuple
+        digits_obj = PySequence_Tuple(digits_obj)
+    cdef PyObject **digits = PySequence_Fast_ITEMS(digits_obj)
+    cdef Py_ssize_t ndigits = PySequence_Fast_GET_SIZE(digits_obj)
 
     # Find the last nonzero digit
     cdef Py_ssize_t nzdigits = ndigits
-    while nzdigits > 0 and digits[nzdigits - 1] == 0:
+    while nzdigits > 0 and get_digit(digits, nzdigits - 1) == 0:
         nzdigits -= 1
 
-    # Check the exponent before converting it to a C integer, in order to fail
-    # with a DataError, not an OverflowError, on absurd values. The dscale
-    # check is exact; the weight is checked exactly further down.
+    cdef int overflow = 0
+    cdef Py_ssize_t exp = <Py_ssize_t>PyLong_AsLongAndOverflow(pyexp, &overflow)
+    if cython.unlikely(overflow != 0):
+        # got an absurd exp, we simply set exp out of bounds,
+        # so the range checks below raise the appropriate DataError
+        exp = -MAX_DSCALE - 1 if overflow < 0 else MAX_PGDIGITS * DEC_DIGITS + 1
+
     cdef Py_ssize_t dscale
-    if pyexp <= 0:
-        if -pyexp > MAX_DSCALE:
+    if exp <= 0:
+        if exp < -MAX_DSCALE:
             raise e.DataError(
                 "decimal too precise for PostgreSQL numeric binary format"
                 f" (maximum {MAX_DSCALE} digits after the decimal point)"
             )
-        dscale = -pyexp
+        dscale = -exp
     else:
         dscale = 0
         # A zero has no weight, so any exponent is acceptable for it.
-        if nzdigits and pyexp > MAX_PGDIGITS * DEC_DIGITS:
+        if nzdigits and exp > MAX_PGDIGITS * DEC_DIGITS:
             raise e.DataError(
                 "decimal too large for PostgreSQL numeric binary format"
                 f" (maximum {MAX_PGDIGITS} base-10000 digits)"
             )
 
     if nzdigits == 0:
-        buf = <uint16_t *>CDumper.ensure_size(rv, offset, sizeof(behead))
-        behead[0] = 0  # ndigits
-        behead[1] = 0  # weight
-        behead[2] = endian.htobe16(NUMERIC_POS)  # sign
-        behead[3] = endian.htobe16(<uint16_t>dscale)
-        memcpy(buf, behead, sizeof(behead))
-        return sizeof(behead)
+        out = <uint8_t *>CDumper.ensure_size(rv, offset, sizeof(header))
+        header = endian.htobe64(
+            <uint64_t>NUMERIC_POS << 16 | <uint64_t><uint16_t>dscale
+        )
+        memcpy(out, &header, sizeof(header))
+        return sizeof(header)
 
-    # Converting the exponent is safe now: an exponent too large has been
-    # either rejected above or returned as a zero.
-    cdef Py_ssize_t exp = pyexp
     if exp > 0:
         # align the py digits to the pg digits if there's some py exponent
         ndigits += exp % DEC_DIGITS
@@ -762,18 +855,21 @@ cdef Py_ssize_t dump_decimal_to_numeric_binary(
 
     cdef Py_ssize_t tmp = nzdigits + wi
     cdef Py_ssize_t pgdigits = tmp // DEC_DIGITS + (tmp % DEC_DIGITS and 1)
-    length = sizeof(behead) + pgdigits * sizeof(uint16_t)
-    buf = <uint16_t*>CDumper.ensure_size(rv, offset, length)
-    behead[0] = endian.htobe16(<uint16_t>pgdigits)
-    behead[1] = endian.htobe16(<uint16_t><int16_t>weight)
-    behead[2] = endian.htobe16(NUMERIC_NEG) if sign else endian.htobe16(NUMERIC_POS)
-    behead[3] = endian.htobe16(<uint16_t>dscale)
-    memcpy(buf, behead, sizeof(behead))
-    buf += 4
+    length = sizeof(header) + pgdigits * sizeof(uint16_t)
+    out = <uint8_t *>CDumper.ensure_size(rv, offset, length)
+
+    header = endian.htobe64(
+        <uint64_t><uint16_t>pgdigits << 48 |
+        <uint64_t><uint16_t><int16_t>weight << 32 |
+        <uint64_t>sign << 16 |
+        <uint64_t><uint16_t>dscale
+    )
+    memcpy(out, &header, sizeof(header))
+    buf = <uint16_t *>(out + sizeof(header))
 
     cdef uint16_t pgdigit = 0, bedigit
     for i in range(nzdigits):
-        pgdigit += pydigit_weights[wi] * <int>(digits[i])
+        pgdigit += pydigit_weights[wi] * get_digit(digits, i)
         wi += 1
         if wi >= DEC_DIGITS:
             bedigit = endian.htobe16(pgdigit)

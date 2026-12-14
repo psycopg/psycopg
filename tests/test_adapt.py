@@ -449,6 +449,9 @@ def test_optimised_adapters():
     for n in dir(_psycopg):
         if n.startswith("_") or n in ("CDumper", "CLoader"):
             continue
+        # skip special slow/fast adapters
+        if n.endswith("Fast") or n.endswith("Slow"):
+            continue
 
         if not isinstance((obj := getattr(_psycopg, n)), type):
             continue
