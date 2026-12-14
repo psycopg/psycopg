@@ -92,7 +92,17 @@ class BasePipeline:
 
     def _sync_gen(self) -> PQGen[None]:
         self._enqueue_sync()
-        yield from self._communicate_gen()
+        try:
+            yield from self._communicate_gen()
+        except e.Error:
+            # Some of the results might have been received while sending.
+            # Fetch the others up to the Sync too, or they will be found,
+            # and their errors raised, by the next command.
+            try:
+                yield from self._fetch_gen(flush=False)
+            except e.Error:
+                pass
+            raise
         yield from self._fetch_gen(flush=False)
 
     def _exit_gen(self) -> PQGen[None]:
