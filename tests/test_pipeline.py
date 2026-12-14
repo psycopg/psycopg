@@ -12,7 +12,7 @@ import pytest
 
 import psycopg
 from psycopg import errors as e
-from psycopg import pq
+from psycopg import pq, waiting
 
 from .acompat import is_async
 
@@ -20,7 +20,6 @@ pytestmark = [
     pytest.mark.pipeline,
     pytest.mark.skipif("not psycopg.Pipeline.is_supported()"),
 ]
-pipeline_aborted = pytest.mark.flakey("the server might get in pipeline aborted")
 
 
 def test_repr(conn):
@@ -226,7 +225,6 @@ def test_sync_syncs_errors(conn):
             p.sync()
 
 
-@pipeline_aborted
 def test_errors_raised_on_commit(conn):
     with conn.pipeline():
         conn.execute("select 1 from nosuchtable")
@@ -238,6 +236,24 @@ def test_errors_raised_on_commit(conn):
 
     assert cur1.fetchone() == (1,)
     assert cur2.fetchone() == (2,)
+
+
+def test_rollback_after_failed_commit(conn):
+
+    def wait_readable():
+        yield waiting.Wait.R
+
+    with conn.pipeline():
+        conn.execute("select 1 from nosuchtable")
+        # Wait for the server reply, so that the error is received while the
+        # commit is being sent.
+        conn.wait(wait_readable())
+        with pytest.raises(e.UndefinedTable):
+            conn.commit()
+        conn.rollback()
+        cur = conn.execute("select 1")
+
+    assert cur.fetchone() == (1,)
 
 
 @pytest.mark.flakey("assert fails randomly in CI blocking release")
