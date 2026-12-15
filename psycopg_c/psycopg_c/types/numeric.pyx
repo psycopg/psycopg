@@ -15,7 +15,7 @@ from cpython.long cimport PyLong_FromString, PyLong_FromUnsignedLong
 from cpython.long cimport PyLong_FromUnsignedLongLong
 from cpython.bytes cimport PyBytes_AS_STRING, PyBytes_AsStringAndSize
 from cpython.float cimport PyFloat_AsDouble, PyFloat_FromDouble
-from cpython.unicode cimport PyUnicode_DecodeUTF8
+from cpython.unicode cimport PyUnicode_AsUTF8AndSize, PyUnicode_DecodeUTF8
 
 import sys
 from decimal import Context, Decimal, DefaultContext
@@ -628,22 +628,21 @@ cdef class NumericBinaryDumper(_MixedNumericDumper):
 
 
 cdef Py_ssize_t dump_decimal_to_text(obj, bytearray rv, Py_ssize_t offset) except -1:
-    cdef char *src
     cdef Py_ssize_t length
     cdef char *buf
+    cdef object sobj = str(obj)
+    cdef const char *src = PyUnicode_AsUTF8AndSize(sobj, &length)
 
-    b = bytes(str(obj), "utf-8")
-    PyBytes_AsStringAndSize(b, &src, &length)
+    if cython.unlikely(
+        (src[0] == b'-' and (src[1] == b'N' or src[1] == b's')) or
+        src[0] == b'N' or
+        src[0] == b's'
+    ):
+        src = b"NaN"
+        length = 3
 
-    if src[0] != b's':
-        buf = CDumper.ensure_size(rv, offset, length)
-        memcpy(buf, src, length)
-
-    else:  # convert sNaN to NaN
-        length = 3  # NaN
-        buf = CDumper.ensure_size(rv, offset, length)
-        memcpy(buf, b"NaN", length)
-
+    buf = CDumper.ensure_size(rv, offset, length)
+    memcpy(buf, src, length)
     return length
 
 

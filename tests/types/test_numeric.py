@@ -491,6 +491,16 @@ def test_load_float_copy(conn):
         skip_crdb("0E-16383", reason="decimal exponent"),
         "nan",
         "snan",
+        "NaN",
+        "sNaN",
+        "-NaN",
+        "-sNaN",
+        "NaN123",
+        "sNaN123",
+        "-NaN123",
+        "-sNaN123",
+        "Infinity",
+        "-Infinity",
     ],
 )
 @pytest.mark.parametrize("fmt_in", PyFormat)
@@ -528,6 +538,16 @@ def test_roundtrip_numeric(conn, val, fmt_in, fmt_out):
         ("-0.00000000000000001", b" -1E-17"),
         ("nan", b"'NaN'::numeric"),
         ("snan", b"'NaN'::numeric"),
+        ("NaN", b"'NaN'::numeric"),
+        ("sNaN", b"'NaN'::numeric"),
+        ("-NaN", b"'NaN'::numeric"),
+        ("-sNaN", b"'NaN'::numeric"),
+        ("NaN123", b"'NaN'::numeric"),
+        ("sNaN123", b"'NaN'::numeric"),
+        ("-NaN123", b"'NaN'::numeric"),
+        ("-sNaN123", b"'NaN'::numeric"),
+        ("Infinity", b"'Infinity'::numeric"),
+        ("-Infinity", b"'-Infinity'::numeric"),
     ],
 )
 def test_quote_numeric(conn, val, expr):
