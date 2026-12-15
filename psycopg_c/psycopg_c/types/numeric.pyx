@@ -15,6 +15,7 @@ from cpython.long cimport PyLong_FromString, PyLong_FromUnsignedLong
 from cpython.long cimport PyLong_FromUnsignedLongLong
 from cpython.bytes cimport PyBytes_AS_STRING, PyBytes_AsStringAndSize
 from cpython.float cimport PyFloat_AsDouble, PyFloat_FromDouble
+from cpython.unicode cimport PyUnicode_AsUTF8AndSize as _decimal_as_utf8_and_size
 from cpython.unicode cimport PyUnicode_DecodeUTF8
 
 import sys
@@ -628,22 +629,18 @@ cdef class NumericBinaryDumper(_MixedNumericDumper):
 
 
 cdef Py_ssize_t dump_decimal_to_text(obj, bytearray rv, Py_ssize_t offset) except -1:
-    cdef char *src
     cdef Py_ssize_t length
-    cdef char *buf
+    cdef object value = str(obj)
+    cdef const char *src = _decimal_as_utf8_and_size(value, &length)
+    cdef const char *kind = src + (src[0] == b'-')
 
-    b = bytes(str(obj), "utf-8")
-    PyBytes_AsStringAndSize(b, &src, &length)
+    # PostgreSQL numeric NaN accepts neither a sign nor a payload.
+    if kind[0] == b'N' or kind[0] == b's':
+        src = b"NaN"
+        length = 3
 
-    if src[0] != b's':
-        buf = CDumper.ensure_size(rv, offset, length)
-        memcpy(buf, src, length)
-
-    else:  # convert sNaN to NaN
-        length = 3  # NaN
-        buf = CDumper.ensure_size(rv, offset, length)
-        memcpy(buf, b"NaN", length)
-
+    cdef char *buf = CDumper.ensure_size(rv, offset, length)
+    memcpy(buf, src, length)
     return length
 
 
