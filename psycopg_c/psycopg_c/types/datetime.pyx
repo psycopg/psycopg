@@ -10,10 +10,10 @@ from libc.stdint cimport int64_t, uint64_t
 from libc.string cimport memcmp, memset, strchr
 from cpython.dict cimport PyDict_GetItem, PyDict_SetDefault
 from cpython.object cimport PyObject, PyObject_CallFunctionObjArgs
+from cpython.unicode cimport PyUnicode_AsUTF8AndSize
 
 
 cdef extern from "Python.h":
-    const char *PyUnicode_AsUTF8AndSize(unicode obj, Py_ssize_t *size) except NULL
     object PyTimeZone_FromOffset(object offset)
 
 cdef extern from *:
