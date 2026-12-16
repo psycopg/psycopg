@@ -7,7 +7,7 @@ Cython adapters for date/time types.
 from cpython cimport datetime as cdt
 from libc.limits cimport INT_MAX, INT_MIN
 from libc.stdint cimport int64_t, uint64_t
-from libc.string cimport memset, strchr
+from libc.string cimport memcmp, memset, strchr
 from cpython.dict cimport PyDict_GetItem
 from cpython.object cimport PyObject, PyObject_CallFunctionObjArgs
 
@@ -886,6 +886,13 @@ cdef class IntervalLoader(CLoader):
     cdef object cload(self, const char *data, size_t length):
         if self._style == INTERVALSTYLE_OTHERS:
             return self._cload_notimpl(data, length)
+
+        # PostgreSQL 17+ can send infinite intervals. Without a date or
+        # time component the parser below would return a zero timedelta.
+        if (length == 8 and memcmp(data, b"infinity", 8) == 0) or (
+            length == 9 and memcmp(data, b"-infinity", 9) == 0
+        ):
+            raise e.DataError("infinite intervals cannot be represented as timedelta")
 
         cdef int us = 0
         cdef int64_t days = 0, secs = 0
