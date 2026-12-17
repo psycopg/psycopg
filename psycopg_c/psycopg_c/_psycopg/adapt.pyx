@@ -161,6 +161,14 @@ cdef class CLoader:
         return self.cload(ptr, length)
 
 
+cdef inline int _check_length(size_t length, size_t expected) except -1:
+    """Raise DataError if the binary data to load has not the expected length."""
+    if length != expected:
+        raise e.DataError(
+            f"bad binary data: expected {expected} bytes, got {length}")
+    return 0
+
+
 cdef class _CRecursiveLoader(CLoader):
 
     cdef Transformer _tx

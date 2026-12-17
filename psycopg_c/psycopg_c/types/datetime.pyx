@@ -427,6 +427,7 @@ cdef class DateBinaryLoader(CLoader):
 
     cdef object cload(self, const char *data, size_t length):
         cdef uint32_t bedata
+        _check_length(length, sizeof(bedata))
         memcpy(&bedata, data, sizeof(bedata))
         cdef int days = endian.be32toh(bedata)
         cdef object pydays = days + PG_DATE_EPOCH_DAYS
@@ -477,6 +478,7 @@ cdef class TimeBinaryLoader(CLoader):
 
     cdef object cload(self, const char *data, size_t length):
         cdef uint64_t bedata
+        _check_length(length, sizeof(bedata))
         memcpy(&bedata, data, sizeof(bedata))
         cdef int64_t val = endian.be64toh(bedata)
         cdef int h, m, s, us
@@ -543,10 +545,11 @@ cdef class TimetzBinaryLoader(CLoader):
 
     cdef object cload(self, const char *data, size_t length):
         cdef uint64_t beval
+        cdef uint32_t beoff
+        _check_length(length, sizeof(beval) + sizeof(beoff))
         memcpy(&beval, data, sizeof(beval))
         cdef int64_t val = endian.be64toh(beval)
 
-        cdef uint32_t beoff
         memcpy(&beoff, data + sizeof(beval), sizeof(beoff))
         cdef int32_t off = endian.be32toh(beoff)
 
@@ -685,6 +688,7 @@ cdef class TimestampBinaryLoader(CLoader):
 
     cdef object cload(self, const char *data, size_t length):
         cdef uint64_t beval
+        _check_length(length, sizeof(beval))
         memcpy(&beval, data, sizeof(beval))
         cdef int64_t val = endian.be64toh(beval)
         cdef int64_t micros, secs, days
@@ -814,6 +818,7 @@ cdef class TimestamptzBinaryLoader(_BaseTimestamptzLoader):
 
     cdef object cload(self, const char *data, size_t length):
         cdef uint64_t bedata
+        _check_length(length, sizeof(bedata))
         memcpy(&bedata, data, sizeof(bedata))
         cdef int64_t val = endian.be64toh(bedata)
         cdef int64_t micros, secs, days
@@ -988,6 +993,7 @@ cdef class IntervalBinaryLoader(CLoader):
     cdef object cload(self, const char *data, size_t length):
         cdef int64_t beval
         cdef int32_t bedm[2]
+        _check_length(length, sizeof(beval) + sizeof(bedm))
         memcpy(&beval, data, sizeof(beval))
         memcpy(bedm, data + sizeof(beval), sizeof(bedm))
         cdef int64_t val = endian.be64toh(beval)

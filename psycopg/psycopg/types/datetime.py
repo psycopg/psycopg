@@ -40,6 +40,20 @@ _pg_datetimetz_epoch = datetime(2000, 1, 1, tzinfo=utc)
 _py_date_min_days = date.min.toordinal()
 
 
+def _unpack_date(data: Buffer) -> int:
+    try:
+        return unpack_int4(data)[0]
+    except struct.error:
+        raise DataError(f"bad date binary data: {len(data)} bytes") from None
+
+
+def _unpack_micros(data: Buffer) -> int:
+    try:
+        return unpack_int8(data)[0]
+    except struct.error:
+        raise DataError(f"bad time binary data: {len(data)} bytes") from None
+
+
 class DateDumper(Dumper):
     oid = _oids.DATE_OID
 
@@ -275,7 +289,7 @@ class DateBinaryLoader(Loader):
     format = Format.BINARY
 
     def load(self, data: Buffer) -> date:
-        days = unpack_int4(data)[0] + _pg_date_epoch_days
+        days = _unpack_date(data) + _pg_date_epoch_days
         try:
             return date.fromordinal(days)
         except (ValueError, OverflowError):
@@ -314,7 +328,7 @@ class TimeBinaryLoader(Loader):
     format = Format.BINARY
 
     def load(self, data: Buffer) -> time:
-        val = unpack_int8(data)[0]
+        val = _unpack_micros(data)
         val, us = divmod(val, 1_000_000)
         val, s = divmod(val, 60)
         h, m = divmod(val, 60)
@@ -366,7 +380,10 @@ class TimetzBinaryLoader(Loader):
     format = Format.BINARY
 
     def load(self, data: Buffer) -> time:
-        val, off = _unpack_timetz(data)
+        try:
+            val, off = _unpack_timetz(data)
+        except struct.error:
+            raise DataError(f"bad timetz binary data: {len(data)} bytes") from None
 
         val, us = divmod(val, 1_000_000)
         val, s = divmod(val, 60)
@@ -460,7 +477,7 @@ class TimestampBinaryLoader(Loader):
     format = Format.BINARY
 
     def load(self, data: Buffer) -> datetime:
-        micros = unpack_int8(data)[0]
+        micros = _unpack_micros(data)
         try:
             return _pg_datetime_epoch + timedelta(microseconds=micros)
         except OverflowError:
@@ -556,7 +573,7 @@ class TimestamptzBinaryLoader(Loader):
         self._timezone = get_tzinfo(self.connection.pgconn if self.connection else None)
 
     def load(self, data: Buffer) -> datetime:
-        micros = unpack_int8(data)[0]
+        micros = _unpack_micros(data)
         try:
             ts = _pg_datetimetz_epoch + timedelta(microseconds=micros)
             return ts.astimezone(self._timezone)
@@ -649,7 +666,10 @@ class IntervalBinaryLoader(Loader):
     format = Format.BINARY
 
     def load(self, data: Buffer) -> timedelta:
-        micros, days, months = _unpack_interval(data)
+        try:
+            micros, days, months = _unpack_interval(data)
+        except struct.error:
+            raise DataError(f"bad interval binary data: {len(data)} bytes") from None
         if months > 0:
             years, months = divmod(months, 12)
             days = days + 30 * months + 365 * years
@@ -877,7 +897,7 @@ class InfinityDateBinaryLoader(DateBinaryLoader):
     """
 
     def load(self, data: Buffer) -> date:
-        (days,) = unpack_int4(data)
+        days = _unpack_date(data)
         if days == _pg_date_inf_days:
             return date.max
         elif days == _pg_date_neg_inf_days:
@@ -909,7 +929,7 @@ class InfinityTimestampBinaryLoader(TimestampBinaryLoader):
     """
 
     def load(self, data: Buffer) -> datetime:
-        (micros,) = unpack_int8(data)
+        micros = _unpack_micros(data)
         if micros == _pg_ts_inf_micros:
             return datetime.max
         elif micros == _pg_ts_neg_inf_micros:
@@ -946,7 +966,7 @@ class InfinityTimestamptzBinaryLoader(TimestamptzBinaryLoader):
     """
 
     def load(self, data: Buffer) -> datetime:
-        (micros,) = unpack_int8(data)
+        micros = _unpack_micros(data)
         if micros == _pg_ts_inf_micros:
             return datetime.max.replace(tzinfo=utc)
         elif micros == _pg_ts_neg_inf_micros:

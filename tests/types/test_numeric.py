@@ -818,3 +818,35 @@ def test_oid_lookup(conn, typename, fmt_out):
     dumper = conn.adapters.get_dumper_by_oid(conn.adapters.types[typename].oid, fmt_out)
     assert dumper.oid == conn.adapters.types[typename].oid
     assert dumper.format == fmt_out
+
+
+@pytest.mark.parametrize(
+    "typename, size",
+    [("int2", 2), ("int4", 4), ("int8", 8), ("oid", 4), ("float4", 4), ("float8", 8)],
+)
+def test_load_binary_bad_length(typename, size):
+    loader = Transformer().get_loader(
+        psycopg.adapters.types[typename].oid, pq.Format.BINARY
+    )
+    for length in (0, 1, size - 1, size + 1, size * 2):
+        with pytest.raises(psycopg.DataError):
+            loader.load(b"\x00" * length)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"",
+        b"\x00" * 7,
+        b"\x00\x01\x00\x00\x00\x00\x00\x00",  # 1 digit, none following
+        b"\x00\x01\x00\x00\x00\x00\x00\x00\x00",  # 1 digit, truncated
+        b"\x00\x01\x00\x00\x00\x00\x00\x00\x00\x01\x00\x01",  # 1 digit, 2 following
+        b"\x00\x02\x00\x00\x40\x00\x00\x00\x00\x01",  # negative, 2 digit, 1 following
+    ],
+)
+def test_load_numeric_binary_bad_data(data):
+    loader = Transformer().get_loader(
+        psycopg.adapters.types["numeric"].oid, pq.Format.BINARY
+    )
+    with pytest.raises(psycopg.DataError):
+        loader.load(data)
