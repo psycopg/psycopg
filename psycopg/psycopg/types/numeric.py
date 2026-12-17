@@ -228,6 +228,10 @@ class IntBinaryDumper(IntDumper):
     _int_numeric_dumper = IntNumericBinaryDumper(IntNumeric)
 
 
+def _bad_length(name: str, data: Buffer) -> str:
+    return f"bad {name} binary data: {len(data)} bytes"
+
+
 class IntLoader(Loader):
     def load(self, data: Buffer) -> int:
         # it supports bytes directly
@@ -238,35 +242,50 @@ class Int2BinaryLoader(Loader):
     format = Format.BINARY
 
     def load(self, data: Buffer) -> int:
-        return unpack_int2(data)[0]
+        try:
+            return unpack_int2(data)[0]
+        except struct.error:
+            raise e.DataError(_bad_length("int2", data)) from None
 
 
 class Int4BinaryLoader(Loader):
     format = Format.BINARY
 
     def load(self, data: Buffer) -> int:
-        return unpack_int4(data)[0]
+        try:
+            return unpack_int4(data)[0]
+        except struct.error:
+            raise e.DataError(_bad_length("int4", data)) from None
 
 
 class Int8BinaryLoader(Loader):
     format = Format.BINARY
 
     def load(self, data: Buffer) -> int:
-        return unpack_int8(data)[0]
+        try:
+            return unpack_int8(data)[0]
+        except struct.error:
+            raise e.DataError(_bad_length("int8", data)) from None
 
 
 class OidBinaryLoader(Loader):
     format = Format.BINARY
 
     def load(self, data: Buffer) -> int:
-        return unpack_uint4(data)[0]
+        try:
+            return unpack_uint4(data)[0]
+        except struct.error:
+            raise e.DataError(_bad_length("oid", data)) from None
 
 
 class Oid8BinaryLoader(Loader):
     format = Format.BINARY
 
     def load(self, data: Buffer) -> int:
-        return unpack_uint8(data)[0]
+        try:
+            return unpack_uint8(data)[0]
+        except struct.error:
+            raise e.DataError(_bad_length("oid8", data)) from None
 
 
 class FloatLoader(Loader):
@@ -279,14 +298,20 @@ class Float4BinaryLoader(Loader):
     format = Format.BINARY
 
     def load(self, data: Buffer) -> float:
-        return unpack_float4(data)[0]
+        try:
+            return unpack_float4(data)[0]
+        except struct.error:
+            raise e.DataError(_bad_length("float4", data)) from None
 
 
 class Float8BinaryLoader(Loader):
     format = Format.BINARY
 
     def load(self, data: Buffer) -> float:
-        return unpack_float8(data)[0]
+        try:
+            return unpack_float8(data)[0]
+        except struct.error:
+            raise e.DataError(_bad_length("float8", data)) from None
 
 
 class NumericLoader(Loader):
@@ -358,8 +383,14 @@ class NumericBinaryLoader(Loader):
     format = Format.BINARY
 
     def load(self, data: Buffer) -> Decimal:
-        ndigits, weight, sign, dscale = _unpack_numeric_head(data)
+        try:
+            ndigits, weight, sign, dscale = _unpack_numeric_head(data)
+        except struct.error:
+            raise e.DataError(_bad_length("numeric", data)) from None
         if sign == NUMERIC_POS or sign == NUMERIC_NEG:
+            if len(data) != 8 + 2 * ndigits:
+                raise e.DataError("bad ndigits in numeric binary representation")
+
             val = 0
             for i in range(8, len(data), 2):
                 val = val * 10_000 + data[i] * 0x100 + data[i + 1]
