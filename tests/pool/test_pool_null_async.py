@@ -47,6 +47,17 @@ class MyRow(dict[str, Any]):
     pass
 
 
+async def test_default_connection_type(dsn):
+    async with pool.AsyncNullConnectionPool(dsn) as p:
+        async with p.connection() as conn:
+            cur = await conn.execute("select 1")
+            (row,) = await cur.fetchall()
+    assert_type(p, pool.AsyncNullConnectionPool[psycopg.AsyncConnection[TupleRow]])
+    assert_type(conn, psycopg.AsyncConnection[TupleRow])
+    assert_type(row, TupleRow)
+    assert row == (1,)
+
+
 async def test_generic_connection_type(dsn):
     async def configure(conn: psycopg.AsyncConnection[Any]) -> None:
         await set_autocommit(conn, True)

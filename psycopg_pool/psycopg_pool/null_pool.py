@@ -10,9 +10,7 @@ Psycopg null connection pool module (sync version).
 from __future__ import annotations
 
 import logging
-from typing import cast
 
-from psycopg import Connection
 from psycopg.pq import TransactionStatus
 
 from .abc import CT, ConnectFailedCB, ConnectionCB, ConninfoParam, KwargsParam
@@ -31,7 +29,7 @@ class NullConnectionPool(_BaseNullConnectionPool, ConnectionPool[CT]):
         self,
         conninfo: ConninfoParam = "",
         *,
-        connection_class: type[CT] = cast(type[CT], Connection),
+        connection_class: type[CT] | None = None,
         kwargs: KwargsParam | None = None,
         min_size: int = 0,
         max_size: int | None = None,

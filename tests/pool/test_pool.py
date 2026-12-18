@@ -52,6 +52,17 @@ class MyRow(dict[str, Any]):
     pass
 
 
+def test_default_connection_type(dsn):
+    with pool.ConnectionPool(dsn) as p:
+        with p.connection() as conn:
+            cur = conn.execute("select 1")
+            (row,) = cur.fetchall()
+    assert_type(p, pool.ConnectionPool[psycopg.Connection[TupleRow]])
+    assert_type(conn, psycopg.Connection[TupleRow])
+    assert_type(row, TupleRow)
+    assert row == (1,)
+
+
 def test_generic_connection_type(dsn):
 
     def configure(conn: psycopg.Connection[Any]) -> None:

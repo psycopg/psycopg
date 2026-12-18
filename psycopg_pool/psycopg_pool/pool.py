@@ -44,7 +44,7 @@ class ConnectionPool(Generic[CT], BasePool):
         self,
         conninfo: ConninfoParam = "",
         *,
-        connection_class: type[CT] = cast(type[CT], Connection),
+        connection_class: type[CT] | None = None,
         kwargs: KwargsParam | None = None,
         min_size: int = 4,
         max_size: int | None = None,
@@ -62,6 +62,8 @@ class ConnectionPool(Generic[CT], BasePool):
         reconnect_failed: ConnectFailedCB | None = None,
         num_workers: int = 3,
     ):
+        if connection_class is None:
+            connection_class = cast(type[CT], Connection)
         if close_returns and PSYCOPG_VERSION < (3, 3):
             if connection_class is Connection:
                 connection_class = cast(type[CT], PoolConnection)

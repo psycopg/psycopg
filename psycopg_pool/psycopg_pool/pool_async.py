@@ -50,7 +50,7 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
         self,
         conninfo: AsyncConninfoParam = "",
         *,
-        connection_class: type[ACT] = cast(type[ACT], AsyncConnection),
+        connection_class: type[ACT] | None = None,
         kwargs: AsyncKwargsParam | None = None,
         min_size: int = 4,
         max_size: int | None = None,
@@ -68,6 +68,8 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
         reconnect_failed: AsyncConnectFailedCB | None = None,
         num_workers: int = 3,
     ):
+        if connection_class is None:
+            connection_class = cast(type[ACT], AsyncConnection)
         if close_returns and PSYCOPG_VERSION < (3, 3):
             if connection_class is AsyncConnection:
                 connection_class = cast(type[ACT], AsyncPoolConnection)
