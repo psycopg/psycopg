@@ -127,7 +127,14 @@ class VersionCheck:
 
         return msg
 
-    _OP_NAMES = {">=": "ge", "<=": "le", ">": "gt", "<": "lt", "==": "eq", "!=": "ne"}
+    _OPS: dict[str, Callable[[tuple[int, ...], tuple[int, ...]], bool]] = {
+        ">=": operator.ge,
+        "<=": operator.le,
+        ">": operator.gt,
+        "<": operator.lt,
+        "==": operator.eq,
+        "!=": operator.ne,
+    }
 
     def _match_version(self, got_tuple: tuple[int, ...]) -> bool:
         if not self.version_tuple:
@@ -138,9 +145,7 @@ class VersionCheck:
             assert len(version_tuple) <= 2
             version_tuple = version_tuple[:1] + (0,) + version_tuple[1:]
 
-        op: Callable[[tuple[int, ...], tuple[int, ...]], bool]
-        op = getattr(operator, self._OP_NAMES[self.op])
-        return op(got_tuple, version_tuple)
+        return self._OPS[self.op](got_tuple, version_tuple)
 
     def _parse_int_version(self, version: int | None) -> tuple[int, ...]:
         if version is None:
