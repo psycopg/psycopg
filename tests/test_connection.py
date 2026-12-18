@@ -1117,6 +1117,36 @@ def test_interrupt_cancel_error(conn, monkeypatch, caplog):
     )
 
 
+@pytest.mark.slow
+def test_interrupt_query_error(conn, monkeypatch, caplog):
+    caplog.set_level(logging.WARNING, logger="psycopg")
+
+    def try_cancel(*, timeout):
+        pass
+
+    monkeypatch.setattr(conn, "_try_cancel", try_cancel)
+    query = "select pg_sleep(0.5), 1 / (select 0)"
+    import signal
+
+    if sys.platform == "win32":
+        pytest.skip("SIGALRM not available on Windows")
+    handler = signal.signal(signal.SIGALRM, signal.default_int_handler)
+    signal.setitimer(signal.ITIMER_REAL, 0.1)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            conn.execute(query)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, handler)
+
+    assert not conn.broken
+    assert conn.info.transaction_status == pq.TransactionStatus.INERROR
+    conn.rollback()
+    cur = conn.execute("select 1")
+    assert cur.fetchone() == (1,)
+    assert not [r for r in caplog.records if "closing connection" in r.message]
+
+
 def test_resolve_hostaddr_conn(conn_cls, monkeypatch, fake_resolve):
     got = ""
 

@@ -1156,6 +1156,42 @@ async def test_interrupt_cancel_error(aconn, monkeypatch, caplog):
     )
 
 
+@pytest.mark.slow
+async def test_interrupt_query_error(aconn, monkeypatch, caplog):
+    caplog.set_level(logging.WARNING, logger="psycopg")
+
+    async def try_cancel(*, timeout):
+        pass
+
+    monkeypatch.setattr(aconn, "_try_cancel", try_cancel)
+    query = "select pg_sleep(0.5), 1 / (select 0)"
+    if True:  # ASYNC
+        import asyncio
+
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(aconn.execute(query), 0.1)
+    else:
+        import signal
+
+        if sys.platform == "win32":
+            pytest.skip("SIGALRM not available on Windows")
+        handler = signal.signal(signal.SIGALRM, signal.default_int_handler)
+        signal.setitimer(signal.ITIMER_REAL, 0.1)
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                await aconn.execute(query)
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, handler)
+
+    assert not aconn.broken
+    assert aconn.info.transaction_status == pq.TransactionStatus.INERROR
+    await aconn.rollback()
+    cur = await aconn.execute("select 1")
+    assert await cur.fetchone() == (1,)
+    assert not [r for r in caplog.records if "closing connection" in r.message]
+
+
 async def test_resolve_hostaddr_conn(aconn_cls, monkeypatch, fake_resolve):
     got = ""
 
