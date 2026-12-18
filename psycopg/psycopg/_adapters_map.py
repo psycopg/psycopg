@@ -228,9 +228,9 @@ class AdaptersMap:
             # If the adapter is not found, look for its name as a string
             fqn = scls.__module__ + "." + scls.__qualname__
             if (d := dmap.get(fqn)) is not None:
-                # Replace the class name with the class itself
+                # Cache the dumper by class. Don't remove the class name:
+                # another thread might be looking it up.
                 dmap[scls] = d
-                dmap.pop(fqn, None)
                 return d
 
         format = PyFormat(format)

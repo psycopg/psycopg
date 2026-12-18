@@ -503,6 +503,33 @@ async def test_closed_queue(pool_cls, dsn):
     assert len(success) == 2
 
 
+async def test_getconn_close_race(pool_cls, dsn):
+    # A client asking for a connection when the pool is being closed fails
+    # immediately, instead of waiting for the timeout.
+    async def getter():
+        with pytest.raises(pool.PoolClosed):
+            await p.getconn(timeout=2)
+
+    p = pool_cls(dsn, min_size=min_size(pool_cls), max_size=1, open=False)
+    await p.open()
+    await p.wait()
+
+    # Holding the pool lock, make close() wait for it, with the pool still
+    # open, then getconn() wait behind it, after its check on the pool state.
+    await p._lock.acquire()
+    try:
+        t1 = spawn(p.close)
+        await asleep(0.1)
+        t2 = spawn(getter)
+        await asleep(0.1)
+    finally:
+        p._lock.release()
+
+    t0 = time()
+    await gather(t1, t2)
+    assert time() - t0 < 1
+
+
 async def test_open_explicit(pool_cls, dsn):
     p = pool_cls(dsn, open=False)
     assert p.closed
