@@ -7,6 +7,16 @@
 ``psycopg_pool`` release notes
 ==============================
 
+Future releases
+---------------
+
+psycopg_pool 3.3.5 (unreleased)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- Fix pyright inferring an unresolved connection type for pools created
+  without a `!connection_class`, which made the rows returned untyped.
+
+
 Current release
 ---------------
 
