@@ -898,6 +898,23 @@ class TestInterval:
         with pytest.raises(DataError):
             cur.fetchone()[0]
 
+    @pytest.mark.pg(">= 17")
+    @pytest.mark.crdb("skip", reason="infinite intervals")
+    @pytest.mark.parametrize("fmt_out", pq.Format)
+    @pytest.mark.parametrize("expr", ["infinity", "-infinity"])
+    def test_load_interval_infinity(self, conn, expr, fmt_out):
+        cur = conn.cursor(binary=fmt_out)
+        cur.execute("select %s::interval", (expr,))
+        with pytest.raises(DataError):
+            cur.fetchone()
+
+    @pytest.mark.pg(">= 17")
+    @pytest.mark.crdb("skip", reason="infinite intervals")
+    def test_load_interval_infinity_array(self, conn):
+        cur = conn.execute("select array['infinity', '1 day']::interval[]")
+        with pytest.raises(DataError):
+            cur.fetchone()
+
     @pytest.mark.pg(">= 15")
     @pytest.mark.crdb("skip", reason="interval microseconds overflow")
     @pytest.mark.parametrize("fmt_out", pq.Format)

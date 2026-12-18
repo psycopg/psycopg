@@ -624,7 +624,9 @@ class IntervalLoader(Loader):
 
     @staticmethod
     def _load_postgres(self: IntervalLoader, data: Buffer) -> timedelta:
-        if not (m := self._re_interval.match(data)):
+        # All groups are optional. A prefix match would accept an empty
+        # interval at the start of infinity and -infinity (PostgreSQL 17+).
+        if not (m := self._re_interval.fullmatch(data)):
             s = bytes(data).decode("utf8", "replace")
             raise DataError(f"can't parse interval {s!r}")
 
