@@ -76,6 +76,9 @@ Psycopg 3.3.11 (unreleased)
 - Raise `!DataError` loading infinite :sql:`interval` values in text format,
   instead of returning a zero `!timedelta`. Also reject malformed intervals in
   the C implementation (:ticket:`#1569`).
+- Fix the prepared statements cache keeping a statement which was not prepared
+  on the server, because the pipeline was aborted before the statement was
+  parsed (:ticket:`#1570`).
 - Fix out-of-bounds memory access in the C implementation loading malformed
   arrays, or binary values of unexpected length, from a malicious server:
   raise `!DataError` instead (:ticket:`#1571`).

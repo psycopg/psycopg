@@ -142,6 +142,11 @@ class PrepareManager:
             if prep is Prepare.SHOULD:
                 del self._counts[key]
                 self._names[key] = name
+                # The query is prepared now: return the key, so that the
+                # results of the query are validated and the statement is
+                # removed from the cache if it wasn't prepared on the server
+                # (e.g. because the pipeline was aborted before the Parse).
+                return key
             else:
                 self._counts[key] += 1
                 self._counts.move_to_end(key)
