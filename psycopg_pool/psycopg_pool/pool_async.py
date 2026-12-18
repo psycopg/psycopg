@@ -294,6 +294,10 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
         # Critical section: decide here if there's a connection ready
         # or if the client needs to wait.
         async with self._lock:
+            # The pool might have been closed after the check in getconn():
+            # in this case nobody would serve this client.
+            self._check_open_getconn()
+
             if not (conn := (await self._get_ready_connection(timeout))):
                 # No connection available: put the client in the waiting queue
                 t0 = monotonic()
