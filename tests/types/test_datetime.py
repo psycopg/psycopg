@@ -3,8 +3,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from psycopg import DataError, pq, sql
-from psycopg.adapt import PyFormat
+from psycopg import DataError, adapters, pq, sql
+from psycopg.adapt import PyFormat, Transformer
 
 crdb_skip_datestyle = pytest.mark.crdb("skip", reason="set datestyle/intervalstyle")
 crdb_skip_negative_interval = pytest.mark.crdb("skip", reason="negative interval")
@@ -872,3 +872,21 @@ def as_td(s):
         kwargs[suffixes[part[-1]]] = int(part[:-1])
 
     return dt.timedelta(**kwargs)
+
+
+BINARY_SIZES = [
+    ("date", 4),
+    ("time", 8),
+    ("timetz", 12),
+    ("timestamp", 8),
+    ("timestamptz", 8),
+    ("interval", 16),
+]
+
+
+@pytest.mark.parametrize("typename, size", BINARY_SIZES)
+def test_load_binary_bad_length(typename, size):
+    loader = Transformer().get_loader(adapters.types[typename].oid, pq.Format.BINARY)
+    for length in (0, 1, size - 1, size + 1, size * 2):
+        with pytest.raises(DataError):
+            loader.load(b"\x00" * length)
