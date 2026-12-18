@@ -54,6 +54,9 @@ Psycopg 3.3.11 (unreleased)
   doesn't fit a `!timedelta` (:ticket:`#1552`).
 - Fix loading :sql:`bytea` arrays in text format with ``bytea_output`` set
   to ``escape`` in the C implementation (:ticket:`#1555`).
+- Fix the prepared statements cache keeping a statement which was not prepared
+  on the server, because the pipeline was aborted before the statement was
+  parsed (:ticket:`#1570`).
 
 
 Current release

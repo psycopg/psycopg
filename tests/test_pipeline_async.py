@@ -486,6 +486,38 @@ async def test_prepare_aborted(aconn):
     assert await cur.fetchone() == (0,)
 
 
+async def test_prepare_counted_query_aborted(aconn):
+    """
+    A query counted but not prepared yet, which crosses the prepare threshold
+    inside an aborted pipeline, must not be left in the prepared cache.
+
+    The statement is never parsed on the server, because the pipeline is
+    aborted before it, but the client would believe it is prepared and would
+    fail the next execution with InvalidSqlStatementName.
+    """
+    await aconn.set_autocommit(True)
+    aconn.prepare_threshold = 1
+    stmt = "select %s::int"
+
+    # The query is executed once: it is counted, but not prepared yet.
+    await aconn.execute(stmt, [1])
+    assert not aconn._prepared._names
+
+    # The next execution wants to prepare the statement, but the pipeline is
+    # aborted before the statement is parsed on the server.
+    with pytest.raises(e.DivisionByZero):
+        async with aconn.pipeline():
+            await aconn.execute("select 1 / 0")
+            await aconn.execute(stmt, [2])
+
+    # The statement was never prepared: it must not be in the cache.
+    assert not aconn._prepared._names
+
+    # The query must work again.
+    cur = await aconn.execute(stmt, [3])
+    assert await cur.fetchone() == (3,)
+
+
 async def test_transaction(aconn):
     notices = []
     aconn.add_notice_handler(lambda diag: notices.append(diag.message_primary))
