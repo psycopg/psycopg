@@ -297,6 +297,7 @@ cdef class Int2BinaryLoader(CLoader):
 
     cdef object cload(self, const char *data, size_t length):
         cdef int16_t bedata
+        _check_length(length, sizeof(bedata))
         memcpy(&bedata, data, sizeof(bedata))
         return PyLong_FromLong(<int16_t>endian.be16toh(bedata))
 
@@ -308,6 +309,7 @@ cdef class Int4BinaryLoader(CLoader):
 
     cdef object cload(self, const char *data, size_t length):
         cdef int32_t bedata
+        _check_length(length, sizeof(bedata))
         memcpy(&bedata, data, sizeof(bedata))
         return PyLong_FromLong(<int32_t>endian.be32toh(bedata))
 
@@ -319,6 +321,7 @@ cdef class Int8BinaryLoader(CLoader):
 
     cdef object cload(self, const char *data, size_t length):
         cdef int64_t bedata
+        _check_length(length, sizeof(bedata))
         memcpy(&bedata, data, sizeof(bedata))
         return PyLong_FromLongLong(<int64_t>endian.be64toh(bedata))
 
@@ -330,6 +333,7 @@ cdef class OidBinaryLoader(CLoader):
 
     cdef object cload(self, const char *data, size_t length):
         cdef uint32_t bedata
+        _check_length(length, sizeof(bedata))
         memcpy(&bedata, data, sizeof(bedata))
         return PyLong_FromUnsignedLong(endian.be32toh(bedata))
 
@@ -341,6 +345,7 @@ cdef class Oid8BinaryLoader(CLoader):
 
     cdef object cload(self, const char *data, size_t length):
         cdef uint64_t bedata
+        _check_length(length, sizeof(bedata))
         memcpy(&bedata, data, sizeof(bedata))
         return PyLong_FromUnsignedLongLong(endian.be64toh(bedata))
 
@@ -444,6 +449,7 @@ cdef class Float4BinaryLoader(CLoader):
 
     cdef object cload(self, const char *data, size_t length):
         cdef uint32_t bedata
+        _check_length(length, sizeof(bedata))
         memcpy(&bedata, data, sizeof(bedata))
         cdef uint32_t asint = endian.be32toh(bedata)
         cdef float f
@@ -458,6 +464,7 @@ cdef class Float8BinaryLoader(CLoader):
 
     cdef object cload(self, const char *data, size_t length):
         cdef uint64_t bedata
+        _check_length(length, sizeof(bedata))
         memcpy(&bedata, data, sizeof(bedata))
         cdef uint64_t asint = endian.be64toh(bedata)
         cdef double d
@@ -520,6 +527,8 @@ cdef class NumericBinaryLoader(CLoader):
     cdef object cload(self, const char *data, size_t length):
 
         cdef uint16_t behead[4]
+        if length < sizeof(behead):
+            raise e.DataError(f"bad numeric binary data: {length} bytes")
         memcpy(&behead, data, sizeof(behead))
         cdef uint16_t ndigits = endian.be16toh(behead[0])
         cdef int16_t weight = <int16_t>endian.be16toh(behead[1])
