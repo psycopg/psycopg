@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import gc
+import struct
 import datetime as dt
 from math import prod
 from typing import Any
@@ -596,3 +597,76 @@ def test_register_array_leak(conn, gc_collect):
         ntypes.append(n)
 
     assert ntypes[0] == ntypes[1]
+
+
+def _binary_array(dims, body, ndims=None):
+    head = struct.pack("!iii", len(dims) if ndims is None else ndims, 0, 17)
+    return head + b"".join(struct.pack("!Ii", d, 1) for d in dims) + body
+
+
+def _binary_item(data, length=None):
+    return struct.pack("!i", len(data) if length is None else length) + data
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"",
+        b"\x00" * 11,
+        _binary_array([], b"", ndims=1),
+        _binary_array([1], b"", ndims=2),
+        _binary_array([1], b""),
+        _binary_array([1], b"\x00\x00\x00"),
+        _binary_array([1], _binary_item(b"hello", 6)),
+        _binary_array([1], _binary_item(b"hello", 65536)),
+        _binary_array([1], _binary_item(b"hello", 2**31 - 1)),
+        _binary_array([1], _binary_item(b"hello", -2)),
+        _binary_array([2], _binary_item(b"hello")),
+        _binary_array([2], _binary_item(b"hello") + b"\x00\x00"),
+        _binary_array([2, 2], _binary_item(b"a") * 3),
+        _binary_array([2**32 - 1], _binary_item(b"hello")),
+        _binary_array([2**16, 2**16], _binary_item(b"hello")),
+        _binary_array([2**31] * 6, _binary_item(b"hello")),
+    ],
+)
+def test_load_binary_bad_data(data):
+    loader = Transformer().get_loader(builtins["bytea"].array_oid, pq.Format.BINARY)
+    with pytest.raises(psycopg.DataError, match="malformed array"):
+        loader.load(data)
+
+
+@pytest.mark.parametrize("dims", [[0], [0, 2], [2, 0], [2**32 - 1, 0]])
+def test_load_binary_empty_dimension(dims):
+    loader = Transformer().get_loader(builtins["bytea"].array_oid, pq.Format.BINARY)
+    assert loader.load(_binary_array(dims, b"")) == []
+
+
+@pytest.mark.skipif(_psycopg is None, reason="only checked in C")
+@pytest.mark.parametrize(
+    "data",
+    [rb"{ab\}", rb"{\}", rb'{"ab"\}', rb'{"ab"\x,c}', rb'{"ab"x,c}', rb'{"ab"\",c}']
+    + [rb'{a,"b\\c"\}', rb'{"ab', rb'{"ab\"}', b"{ab\\"],
+)
+def test_load_text_bad_escape(data):
+    # Postgres doesn't emit such data. The Python implementation is lenient,
+    # the C one used to write out of bounds.
+    loader = Transformer().get_loader(builtins["text"].array_oid, pq.Format.TEXT)
+    for i in range(1, 5):
+        with pytest.raises(psycopg.DataError, match="malformed array"):
+            loader.load(data.replace(b"b", b"b" * i))
+
+
+@pytest.mark.skipif(_psycopg is None, reason="only checked in C")
+@pytest.mark.parametrize(
+    "data, want",
+    [
+        (rb"{a\,b}", ["a,b"]),
+        (rb"{a\}b,c}", ["a}b", "c"]),
+        (rb"{a\"b}", ['a"b']),
+        (rb'{"a\"b","c\\"}', ['a"b', "c\\"]),
+        (rb'{a"b}', ['a"b']),
+    ],
+)
+def test_load_text_escape(data, want):
+    loader = Transformer().get_loader(builtins["text"].array_oid, pq.Format.TEXT)
+    assert loader.load(data) == want

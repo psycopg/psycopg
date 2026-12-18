@@ -176,18 +176,19 @@ cdef object _parse_token(
     if has_quotes:
         start += 1
     cdef const char *end = start
+    cdef const char *closing = NULL
 
     while end < bufend:
-        if (end[0] == cdelim or end[0] == b'}') and not quoted:
+        if escaped:
+            escaped = 0
+        elif (end[0] == cdelim or end[0] == b'}') and not quoted:
             break
-        elif end[0] == b'\\' and not escaped:
+        elif end[0] == b'\\':
             num_escapes += 1
             escaped = 1
-            end += 1
-            continue
-        elif end[0] == b'"' and not escaped:
+        elif end[0] == b'"' and quoted:
             quoted = 0
-        escaped = 0
+            closing = end
         end += 1
     else:
         raise e.DataError("malformed array: hit the end of the buffer")
@@ -196,6 +197,8 @@ cdef object _parse_token(
     bufptr[0] = end
     if has_quotes:
         end -= 1
+        if end != closing:
+            raise e.DataError("malformed array: unexpected data after quotes")
 
     cdef Py_ssize_t length = (end - start)
     if length == 4 and not has_quotes \
@@ -205,6 +208,7 @@ cdef object _parse_token(
 
     cdef const char *src
     cdef char *tgt
+    cdef char *tmp
     cdef size_t unesclen
 
     if not num_escapes:
@@ -215,9 +219,14 @@ cdef object _parse_token(
             return load(b)
 
     else:
-        unesclen = length - num_escapes + 1
+        # The unescaped token is shorter than the escaped one, but be
+        # defensive: don't rely on num_escapes to size the buffer.
+        unesclen = length + 1
         if unesclen > sclen[0]:
-            scratch[0] = <char *>PyMem_Realloc(scratch[0], unesclen)
+            tmp = <char *>PyMem_Realloc(scratch[0], unesclen)
+            if tmp is NULL:
+                raise MemoryError
+            scratch[0] = tmp
             sclen[0] = unesclen
 
         src = start
@@ -225,16 +234,19 @@ cdef object _parse_token(
         while src < end:
             if src[0] == b'\\':
                 src += 1
+                if src >= end:
+                    break
             tgt[0] = src[0]
             src += 1
             tgt += 1
 
         tgt[0] = b'\x00'
+        length = tgt - scratch[0]
 
         if cloader is not None:
-            return cloader.cload(scratch[0], length - num_escapes)
+            return cloader.cload(scratch[0], length)
         else:
-            b = scratch[0][:length - num_escapes]
+            b = scratch[0][:length]
             return load(b)
 
 
@@ -243,9 +255,11 @@ cdef object _array_load_binary(
     const char *buf, size_t length, Transformer tx, PyObject **row_loader_ptr
 ):
     # head is ndims, hasnull, elem oid
-    cdef uint32_t buf32
-    memcpy(&buf32, buf, sizeof(buf32))
-    cdef int ndims = endian.be32toh(buf32)
+    cdef uint32_t[3] behead
+    if length < sizeof(behead):
+        raise e.DataError("malformed array: truncated header")
+    memcpy(behead, buf, sizeof(behead))
+    cdef int ndims = endian.be32toh(behead[0])
 
     if ndims <= 0:
         return []
@@ -255,33 +269,48 @@ cdef object _array_load_binary(
             % (ndims, MAXDIM)
         )
 
+    cdef size_t headlen = sizeof(behead) + 2 * ndims * sizeof(uint32_t)
+    if length < headlen:
+        raise e.DataError("malformed array: truncated dimensions")
+
     cdef object oid
-    cdef uint32_t beoid
     if row_loader_ptr[0] == NULL:
-        memcpy(&beoid, buf + 2 * sizeof(uint32_t), sizeof(beoid))
-        oid = <Oid>endian.be32toh(beoid)
+        oid = <Oid>endian.be32toh(behead[2])
         row_loader_ptr[0] = tx._c_get_loader(<PyObject *>oid, <PyObject *>PQ_BINARY)
 
     cdef Py_ssize_t[MAXDIM] dims
     cdef int i
     cdef uint32_t bedata
-    cdef const char *dimptr = buf + 3 * sizeof(uint32_t)
+    cdef const char *dimptr = buf + sizeof(behead)
     for i in range(ndims):
         # Every dimension is dim, lower bound
         memcpy(&bedata, dimptr, sizeof(bedata))
         dimptr += 2 * sizeof(uint32_t)
         dims[i] = endian.be32toh(bedata)
+        if dims[i] == 0:
+            return []
 
-    buf += (3 + 2 * ndims) * sizeof(bedata)
-    out = _array_load_binary_rec(ndims, dims, &buf, row_loader_ptr[0])
+    # Every item takes at least the 4 bytes of its length: don't allocate
+    # the lists for more items than the data can contain.
+    cdef size_t maxitems = (length - headlen) // sizeof(uint32_t)
+    cdef size_t nitems = 1
+    for i in range(ndims):
+        if <size_t>dims[i] > maxitems // nitems:
+            raise e.DataError("malformed array: more items than data")
+        nitems *= <size_t>dims[i]
+
+    cdef const char *end = buf + length
+    buf += headlen
+    out = _array_load_binary_rec(ndims, dims, &buf, end, row_loader_ptr[0])
     return out
 
 
 cdef object _array_load_binary_rec(
-    Py_ssize_t ndims, Py_ssize_t *dims, const char **bufptr, PyObject *row_loader
+    Py_ssize_t ndims, Py_ssize_t *dims, const char **bufptr, const char *end,
+    PyObject *row_loader
 ):
     cdef const char *buf
-    cdef int i
+    cdef Py_ssize_t i
     cdef uint32_t besize
     cdef int32_t size
     cdef object val
@@ -292,11 +321,15 @@ cdef object _array_load_binary_rec(
     if ndims == 1:
         buf = bufptr[0]
         for i in range(nelems):
+            if end - buf < <Py_ssize_t>sizeof(besize):
+                raise e.DataError("malformed array: truncated item length")
             memcpy(&besize, buf, sizeof(besize))
             size = <int32_t>endian.be32toh(besize)
             buf += sizeof(besize)
             if size == -1:
                 val = None
+            elif size < 0 or size > end - buf:
+                raise e.DataError("malformed array: item length exceeding data")
             else:
                 if (<RowLoader>row_loader).cloader is not None:
                     val = (<RowLoader>row_loader).cloader.cload(buf, size)
@@ -311,7 +344,8 @@ cdef object _array_load_binary_rec(
 
     else:
         for i in range(nelems):
-            val = _array_load_binary_rec(ndims - 1, dims + 1, bufptr, row_loader)
+            val = _array_load_binary_rec(
+                ndims - 1, dims + 1, bufptr, end, row_loader)
             Py_INCREF(val)
             PyList_SET_ITEM(out, i, val)
 

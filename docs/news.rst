@@ -56,7 +56,12 @@ Psycopg 3.3.11 (unreleased)
   to ``escape`` in the C implementation (:ticket:`#1555`).
 - Don't close the connection if a query interrupted by Ctrl-C or by a task
   cancellation ends with an error other than `~errors.QueryCanceled`. The
-  connection is still usable.
+  connection is still usable (:ticket:`#1573`).
+- Fix `~Connection.rollback()` possibly raising `~errors.PipelineAborted`
+  after a failed `~Connection.commit()` in pipeline mode (:ticket:`#1563`).
+- Fix out-of-bounds memory access in the C implementation loading malformed
+  arrays, or binary values of unexpected length, from a malicious server:
+  raise `!DataError` instead (:ticket:`#1571`).
 
 
 Current release

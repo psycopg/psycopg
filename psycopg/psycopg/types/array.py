@@ -524,22 +524,38 @@ def _get_array_parse_regexp(delimiter: bytes) -> re.Pattern[bytes]:
 
 
 def _load_binary(data: Buffer, tx: Transformer) -> list[Any]:
-    ndims, hasnull, oid = _unpack_head(data)
+    try:
+        ndims, hasnull, oid = _unpack_head(data)
+    except struct.error:
+        raise e.DataError("malformed array: truncated header") from None
     load = tx.get_loader(oid, PQ_BINARY).load
 
     if not ndims:
         return []
 
     p = 12 + 8 * ndims
+    if len(data) < p:
+        raise e.DataError("malformed array: truncated dimensions")
     dims = [_unpack_dim(data, i)[0] for i in range(12, p, 8)]
-    nelems = prod(dims)
+    if not (nelems := prod(dims)):
+        return []
+
+    # Every item takes at least the 4 bytes of its length: don't allocate
+    # the list for more items than the data can contain.
+    if nelems > (len(data) - p) // 4:
+        raise e.DataError("malformed array: more items than data")
 
     out: list[Any] = [None] * nelems
     for i in range(nelems):
-        size = unpack_len(data, p)[0]
+        try:
+            size = unpack_len(data, p)[0]
+        except struct.error:
+            raise e.DataError("malformed array: truncated item length") from None
         p += 4
         if size == -1:
             continue
+        if size < 0 or p + size > len(data):
+            raise e.DataError("malformed array: item length exceeding data")
         out[i] = load(data[p : p + size])
         p += size
 
