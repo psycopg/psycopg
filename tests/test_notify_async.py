@@ -4,6 +4,7 @@ from time import time
 
 import pytest
 
+import psycopg
 from psycopg import Notify
 
 from .utils import skip_free_threaded
@@ -217,6 +218,27 @@ async def test_notifies_blocking(aconn):
         await gather(worker)
 
     assert dt > 0.5
+
+
+@pytest.mark.slow
+@pytest.mark.timing
+async def test_notifies_close(aconn):
+    # Closing the connection stops who is waiting for notifications.
+    async def listener():
+        with pytest.raises(psycopg.OperationalError):
+            async for _ in aconn.notifies():
+                pass
+
+    worker = spawn(listener)
+    try:
+        await asleep(0.2)
+        t0 = time()
+        await aconn.close()
+        dt = time() - t0
+    finally:
+        await gather(worker)
+
+    assert dt < 0.5
 
 
 @pytest.mark.slow

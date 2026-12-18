@@ -62,7 +62,8 @@ class BaseCursor(Generic[ConnectionType, Row]):
         self._conn = connection
         self.format = TEXT
         self._pgconn = connection.pgconn
-        self._adapters = adapt.AdaptersMap(connection.adapters)
+        # A cursor is not shared among threads: no need for its own lock.
+        self._adapters = adapt.AdaptersMap(connection.adapters, _own_lock=False)
         self.arraysize = 1
         self._closed = False
         self._last_query: Query | None = None

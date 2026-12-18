@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import datetime as dt
+import threading
 from types import ModuleType
 from typing import Any
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -10,7 +12,7 @@ import psycopg
 from psycopg import errors as e
 from psycopg import postgres, pq, sql
 from psycopg.abc import Buffer
-from psycopg.adapt import Dumper, Loader, PyFormat, Transformer
+from psycopg.adapt import AdaptersMap, Dumper, Loader, PyFormat, Transformer
 from psycopg._cmodule import _psycopg
 from psycopg.postgres import types as builtins
 from psycopg.types.array import ListBinaryDumper, ListDumper
@@ -170,6 +172,31 @@ def test_subclass_dumper(conn):
 
     conn.adapters.register_dumper(str, MyStrDumper)
     assert conn.execute("select %t", ["hello"]).fetchone()[0] == "hellohello"
+
+
+@pytest.mark.slow
+@pytest.mark.free_threading
+def test_dumper_by_name_concurrent():
+    # A dumper registered by class name is cached by class on first use.
+    class MyStrDumper(StrDumper):
+        pass
+
+    nthreads = 8
+    barrier = threading.Barrier(nthreads)
+
+    def get_dumper(amap, cls):
+        barrier.wait()
+        return amap.get_dumper(cls, PyFormat.AUTO)
+
+    # The name is resolved only the first time a class is looked up, so every
+    # attempt needs a new class.
+    amap = AdaptersMap(psycopg.adapters)
+    with ThreadPoolExecutor(max_workers=nthreads) as tpe:
+        for n in range(500):
+            cls = type(f"Class{n}", (), {})
+            amap.register_dumper(f"{cls.__module__}.{cls.__qualname__}", MyStrDumper)
+            futures = [tpe.submit(get_dumper, amap, cls) for i in range(nthreads)]
+            assert all(f.result() is MyStrDumper for f in futures)
 
 
 def test_dumper_protocol(conn):

@@ -95,7 +95,7 @@ async def test_interrupted_enter_broken(aconn_cls, dsn, monkeypatch):
     async def wait_broken(*args, **kwargs):
         monkeypatch.undo()
         await wait(*args, **kwargs)
-        await aconn.close()
+        aconn.pgconn.finish()
         raise ExpectedException("broken")
 
     monkeypatch.setattr(aconn, "wait", wait_broken)

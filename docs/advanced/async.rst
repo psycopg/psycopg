@@ -20,6 +20,13 @@ operation at a time.
   different threads can each create their own cursor to use independently
   from other threads.
 
+- The other objects, for instance `Copy`, `Pipeline`, `Transaction`, and the
+  objects in the `psycopg.pq` module, are not thread-safe either: they should
+  only be used by the thread that created them.
+
+- `~psycopg_pool.ConnectionPool` objects are thread-safe, and are designed to
+  hand connections to several threads.
+
 .. note::
 
     All the cursors that share the same connection *will also share the same
@@ -67,6 +74,37 @@ operation at a time.
     sure that the database connections are created after the worker process is
     forked. Failing to do so, you will probably find the connection in a broken
     state.
+
+
+.. index::
+    single: free-threading
+    single: GIL
+
+.. _free-threading:
+
+Free-threaded Python
+--------------------
+
+.. versionadded:: 3.4
+
+Psycopg supports the `free-threaded build`__ of Python, from Python 3.14. The
+binary packages are available for these builds too, and importing the C
+implementation doesn't re-enable the GIL.
+
+.. __: https://docs.python.org/3/howto/free-threading-python.html
+
+The guarantees are the ones described above: connections and connection pools
+can be shared among threads, the other objects cannot. The difference is what
+happens to a program not respecting these rules: with the GIL, using a
+non-thread-safe object from several threads usually results in an exception
+or in wrong results; without the GIL it can also crash the interpreter.
+
+.. warning::
+
+    Free-threading support is to be considered experimental in Psycopg 3.4.
+    Please `report any problem`__ you might find.
+
+    .. __: https://github.com/psycopg/psycopg/issues
 
 
 .. index:: asyncio

@@ -99,7 +99,10 @@ cdef Py_ssize_t _uuid_safe_offset = -1
 cdef int _uuid_init() except -1:
     global _uuid_type, _uuid_safe_unknown, _uuid_int_offset, _uuid_safe_offset
 
-    if _uuid_type is not None:
+    cdef bint done
+    with _init_lock:
+        done = _uuid_type is not None
+    if done:
         return 0
 
     # Importing the uuid module is slow, so import it only on request.
@@ -108,15 +111,22 @@ cdef int _uuid_init() except -1:
     # UUID stores its state in the 'int' and 'is_safe' slots, and is otherwise
     # read-only. Writing these slots directly is much faster than calling
     # UUID(). Fail loudly if a future Python changes the UUID layout.
+    cdef Py_ssize_t int_offset = -1
+    cdef Py_ssize_t safe_offset = -1
     d = uuid.UUID.__dict__
     if d.get("__slots__") == ("int", "is_safe", "__weakref__"):
-        _uuid_int_offset = uuid_slot_offset(d["int"])
-        _uuid_safe_offset = uuid_slot_offset(d["is_safe"])
-    if _uuid_int_offset < 0 or _uuid_safe_offset < 0:
+        int_offset = uuid_slot_offset(d["int"])
+        safe_offset = uuid_slot_offset(d["is_safe"])
+    if int_offset < 0 or safe_offset < 0:
         raise TypeError("unexpected uuid.UUID layout: please report this bug")
 
-    _uuid_safe_unknown = uuid.SafeUUID.unknown
-    _uuid_type = uuid.UUID
+    safe_unknown = uuid.SafeUUID.unknown
+    uuid_type = uuid.UUID
+    with _init_lock:
+        _uuid_int_offset = int_offset
+        _uuid_safe_offset = safe_offset
+        _uuid_safe_unknown = safe_unknown
+        _uuid_type = uuid_type
     return 0
 
 

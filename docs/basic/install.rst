@@ -25,6 +25,8 @@ The Psycopg version documented here has *official and tested* support for:
 
 - Python: from version 3.11 to 3.15
 
+  - :ref:`Free-threaded <free-threading>` Python builds are supported from
+    Python 3.14 and Psycopg 3.4
   - Python 3.10 is supported in Psycopg versions before 3.4
   - Python 3.8 and 3.9 are supported in Psycopg versions before 3.3
   - Python 3.7 is supported in Psycopg versions before 3.2

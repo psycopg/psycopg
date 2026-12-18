@@ -100,8 +100,8 @@ class BaseConnection(Generic[Row]):
         self.pgconn = pgconn
         self._autocommit = False
 
-        # None, but set to a copy of the global adapters map as soon as requested.
-        self._adapters: AdaptersMap | None = None
+        # Not created on request: the connection can be shared among threads.
+        self._adapters = AdaptersMap(self._get_default_adapters())
 
         self._notice_handlers: list[NoticeHandler] = []
         self._notify_handlers: list[NotifyHandler] = []
@@ -278,10 +278,11 @@ class BaseConnection(Generic[Row]):
 
     @property
     def adapters(self) -> AdaptersMap:
-        if not self._adapters:
-            self._adapters = AdaptersMap(postgres.adapters)
-
         return self._adapters
+
+    def _get_default_adapters(self) -> AdaptersMap:
+        """Return the adapters map to use as template for the connection's one."""
+        return postgres.adapters
 
     @property
     def connection(self) -> BaseConnection[Row]:
@@ -322,6 +323,14 @@ class BaseConnection(Generic[Row]):
         cancel_conn = self.pgconn.cancel_conn()
         cancel_conn.start()
         yield from generators.cancel(cancel_conn)
+
+    def _notifies_gen(self) -> PQGen[list[pq.PGnotify]]:
+        """
+        Generator waiting for notifications from the server.
+
+        Stop waiting if the connection is closed by someone else.
+        """
+        return generators.notifies(self.pgconn, stop=lambda: self._closed)
 
     def add_notice_handler(self, callback: NoticeHandler) -> None:
         """

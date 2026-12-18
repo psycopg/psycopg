@@ -203,6 +203,24 @@ def test_close(conn):
         cur.execute("select 1")
 
 
+@pytest.mark.slow
+@pytest.mark.timing
+@pytest.mark.crdb_skip("copy")
+def test_close_in_copy_block(conn, caplog, monkeypatch):
+    # The connection is locked by the copy block: close() doesn't wait forever.
+    caplog.set_level(logging.WARNING, logger="psycopg")
+    monkeypatch.setattr(psycopg.connection, "_CLOSE_TIMEOUT", 0.5)
+
+    cur = conn.cursor()
+    with cur.copy("copy (select generate_series(1, 10)) to stdout"):
+        t0 = time.time()
+        conn.close()
+        assert 0.5 <= time.time() - t0 < 1.5
+
+    assert conn.closed
+    assert "still in use" in caplog.records[-1].message
+
+
 @pytest.mark.crdb_skip("pg_terminate_backend")
 def test_broken(conn):
     with pytest.raises(psycopg.OperationalError):

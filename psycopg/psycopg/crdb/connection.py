@@ -22,7 +22,6 @@ if TYPE_CHECKING:
 
 
 class _CrdbConnectionMixin:
-    _adapters: AdaptersMap | None
     pgconn: PGconn
 
     @classmethod
@@ -35,13 +34,9 @@ class _CrdbConnectionMixin:
 
         return bool(conn.parameter_status(b"crdb_version"))
 
-    @property
-    def adapters(self) -> AdaptersMap:
-        if not self._adapters:
-            # By default, use CockroachDB adapters map
-            self._adapters = AdaptersMap(adapters)
-
-        return self._adapters
+    def _get_default_adapters(self) -> AdaptersMap:
+        # By default, use CockroachDB adapters map
+        return adapters
 
     @property
     def info(self) -> CrdbConnectionInfo:
