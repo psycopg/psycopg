@@ -212,6 +212,7 @@ def test_configure_error_closes_connection(status, exc_type):
     created: list[Any] = []
 
     class FakeConn:
+
         def __init__(self) -> None:
             self.pgconn = type("PGConn", (), {"transaction_status": status})()
             self._pool: Any = None
