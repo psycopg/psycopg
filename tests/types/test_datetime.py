@@ -61,6 +61,17 @@ class TestDate:
         )
         assert cur.fetchone()[0] is True
 
+    @pytest.mark.parametrize("fmt_in", PyFormat)
+    def test_dump_date_subclass(self, conn, fmt_in):
+        class MyDate(dt.date):
+            pass
+
+        cur = conn.cursor()
+        cur.execute(
+            f"select '2000-01-02'::date = %{fmt_in.value}", (MyDate(2000, 1, 2),)
+        )
+        assert cur.fetchone()[0] is True
+
     @pytest.mark.parametrize("datestyle_in", datestyles_in)
     def test_dump_date_datestyle(self, conn, datestyle_in):
         cur = conn.cursor(binary=False)
@@ -455,6 +466,32 @@ class TestDateTimeTz:
         )
         ok, want, got = cur.fetchone()
         assert ok, (want, got)
+
+    @pytest.mark.parametrize(
+        "offset", "+0 +2 -2 +05:30 -03:30 +01:02:03 -01:02:03 -15:59:59".split()
+    )
+    @pytest.mark.parametrize("fmt_in", PyFormat)
+    def test_dump_datetimetz_offset(self, conn, offset, fmt_in):
+        tzinfo = dt.timezone(as_tzoffset(offset))
+        cur = conn.cursor()
+        cur.execute(
+            f"select '2000-01-02 03:04:05.000678{offset}'::timestamptz"
+            f" = %{fmt_in.value}",
+            (dt.datetime(2000, 1, 2, 3, 4, 5, 678, tzinfo=tzinfo),),
+        )
+        assert cur.fetchone()[0] is True
+
+    @pytest.mark.parametrize("fmt_in", PyFormat)
+    def test_dump_datetime_subclass(self, conn, fmt_in):
+        class MyDatetime(dt.datetime):
+            pass
+
+        cur = conn.cursor()
+        cur.execute(
+            f"select '2000-01-02 03:04:05.6+02'::timestamptz = %{fmt_in.value}",
+            (MyDatetime(2000, 1, 2, 1, 4, 5, 600000, tzinfo=dt.timezone.utc),),
+        )
+        assert cur.fetchone()[0] is True
 
     @pytest.mark.parametrize("datestyle_in", datestyles_in)
     def test_dump_datetimetz_datestyle(self, conn, datestyle_in):

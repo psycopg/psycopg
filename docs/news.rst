@@ -46,6 +46,8 @@ Psycopg 3.4.0 (unreleased)
 - Add several missing libpq functions (:ticket:`#1500`).
 - List dumping to arrays ported to C, resulting in 3 to 20x speedup
   (:ticket:`#1539`).
+- Faster dumping of `!date` and `!datetime` in text format in the C
+  implementation (:ticket:`#1580`).
 - Drop support for Python 3.10 (:ticket:`#1546`).
 
 

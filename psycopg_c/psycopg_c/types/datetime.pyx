@@ -49,12 +49,17 @@ cdef enum:
     PG_DATE_EPOCH_DAYS = 730120  # date(2000, 1, 1).toordinal()
     PY_DATE_MIN_DAYS = 1  # date.min.toordinal()
 
+cdef enum:
+    DATE_DUMP_SIZE = 10  # YYYY-MM-DD
+    MAX_DATETIME_DUMP_SIZE = 35  # YYYY-MM-DD HH:MM:SS.ffffff+HH:MM:SS
+
 cdef object date_toordinal = date.toordinal
 cdef object date_fromordinal = date.fromordinal
 cdef object datetime_astimezone = datetime.astimezone
 cdef object time_utcoffset = time.utcoffset
 cdef object timedelta_total_seconds = timedelta.total_seconds
 cdef object timezone_utc = timezone.utc
+cdef object timedelta_zero = timedelta(0)
 cdef object pg_datetime_epoch = datetime(2000, 1, 1)
 cdef object pg_datetimetz_epoch = datetime(2000, 1, 1, tzinfo=timezone.utc)
 
@@ -75,13 +80,19 @@ cdef class DateDumper(CDumper):
     cdef Py_ssize_t cdump(self, obj, bytearray rv, Py_ssize_t offset) except -1:
         cdef Py_ssize_t size
         cdef const char *src
+        cdef char *buf
 
         # NOTE: whatever the PostgreSQL DateStyle input format (DMY, MDY, YMD)
         # the YYYY-MM-DD is always understood correctly.
+        if cdt.PyDate_Check(obj):
+            buf = CDumper.ensure_size(rv, offset, DATE_DUMP_SIZE)
+            _write_date(buf, obj)
+            return DATE_DUMP_SIZE
+
         cdef str s = str(obj)
         src = PyUnicode_AsUTF8AndSize(s, &size)
 
-        cdef char *buf = CDumper.ensure_size(rv, offset, size)
+        buf = CDumper.ensure_size(rv, offset, size)
         memcpy(buf, src, size)
         return size
 
@@ -231,13 +242,40 @@ cdef class _BaseDatetimeTextDumper(_BaseDatetimeDumper):
     cdef Py_ssize_t cdump(self, obj, bytearray rv, Py_ssize_t offset) except -1:
         cdef Py_ssize_t size
         cdef const char *src
+        cdef char *buf
+        cdef char *ptr
 
         # NOTE: whatever the PostgreSQL DateStyle input format (DMY, MDY, YMD)
         # the YYYY-MM-DD is always understood correctly.
+        if cdt.PyDateTime_Check(obj):
+            tz = cdt.datetime_tzinfo(obj)
+            if tz is None:
+                off = None
+            elif tz is timezone_utc:
+                # Skip the call, which is slow, for the most common timezone.
+                off = timedelta_zero
+            else:
+                off = obj.utcoffset()
+            # No timezone has an offset with microseconds: leave it to str().
+            if off is None or not cdt.timedelta_microseconds(off):
+                buf = CDumper.ensure_size(rv, offset, MAX_DATETIME_DUMP_SIZE)
+                ptr = _write_date(buf, obj)
+                ptr[0] = b" "
+                ptr = _write_time(
+                    ptr + 1,
+                    cdt.datetime_hour(obj),
+                    cdt.datetime_minute(obj),
+                    cdt.datetime_second(obj),
+                    cdt.datetime_microsecond(obj),
+                )
+                if off is not None:
+                    ptr = _write_utcoffset(ptr, off)
+                return ptr - buf
+
         cdef str s = str(obj)
         src = PyUnicode_AsUTF8AndSize(s, &size)
 
-        cdef char *buf = CDumper.ensure_size(rv, offset, size)
+        buf = CDumper.ensure_size(rv, offset, size)
         memcpy(buf, src, size)
         return size
 
@@ -1035,6 +1073,59 @@ cdef class IntervalBinaryLoader(CLoader):
             return _timedelta_new(days + usdays, ussecs, us)
         except OverflowError as ex:
             raise e.DataError(f"can't parse interval: {ex}")
+
+
+@cython.cdivision(True)
+cdef inline char *_write_2digits(char *buf, int val) noexcept:
+    buf[0] = c"0" + val // 10
+    buf[1] = c"0" + val % 10
+    return buf + 2
+
+
+@cython.cdivision(True)
+cdef char *_write_date(char *buf, obj) noexcept:
+    """Write a date as YYYY-MM-DD. Return the position after it."""
+    cdef int y = cdt.date_year(obj)
+    buf = _write_2digits(buf, y // 100)
+    buf = _write_2digits(buf, y % 100)
+    buf[0] = b"-"
+    buf = _write_2digits(buf + 1, cdt.date_month(obj))
+    buf[0] = b"-"
+    return _write_2digits(buf + 1, cdt.date_day(obj))
+
+
+@cython.cdivision(True)
+cdef char *_write_time(char *buf, int h, int m, int s, int us) noexcept:
+    """Write a time as HH:MM:SS[.ffffff]. Return the position after it."""
+    buf = _write_2digits(buf, h)
+    buf[0] = b":"
+    buf = _write_2digits(buf + 1, m)
+    buf[0] = b":"
+    buf = _write_2digits(buf + 1, s)
+    if us:
+        buf[0] = b"."
+        buf = _write_2digits(buf + 1, us // 10_000)
+        buf = _write_2digits(buf, us // 100 % 100)
+        buf = _write_2digits(buf, us % 100)
+    return buf
+
+
+@cython.cdivision(True)
+cdef char *_write_utcoffset(char *buf, off) noexcept:
+    """Write a timedelta as +HH:MM[:SS]. Return the position after it."""
+    cdef int secs = cdt.timedelta_days(off) * 86_400 + cdt.timedelta_seconds(off)
+    if secs < 0:
+        buf[0] = b"-"
+        secs = -secs
+    else:
+        buf[0] = b"+"
+    buf = _write_2digits(buf + 1, secs // 3600)
+    buf[0] = b":"
+    buf = _write_2digits(buf + 1, secs // 60 % 60)
+    if secs % 60:
+        buf[0] = b":"
+        buf = _write_2digits(buf + 1, secs % 60)
+    return buf
 
 
 cdef object _timedelta_new(int64_t days, int64_t secs, int64_t us):
