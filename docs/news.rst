@@ -59,6 +59,9 @@ Psycopg 3.3.11 (unreleased)
 - Fix out-of-bounds memory access in the C implementation loading malformed
   arrays, or binary values of unexpected length, from a malicious server:
   raise `!DataError` instead (:ticket:`#1571`).
+- Cancel the running query if a signal handler raises an exception, as it
+  already happens on Ctrl-C. Previously the connection was left unusable
+  (:ticket:`#1578`).
 
 
 Current release

@@ -297,6 +297,54 @@ with psycopg.connect({dsn!r}) as conn:
 
 @pytest.mark.slow
 @pytest.mark.subprocess
+@pytest.mark.skipif(sys.platform == "win32", reason="no SIGUSR1 on Windows")
+@pytest.mark.crdb_skip("cancel")
+def test_signal_handler_exception(dsn):
+    script = f"""\
+import os
+import time
+import signal
+import psycopg
+from threading import Thread
+
+class Timeout(Exception):
+    pass
+
+def handler(signum, frame):
+    raise Timeout()
+
+signal.signal(signal.SIGUSR1, handler)
+
+def send_signal():
+    time.sleep(1)
+    os.kill(os.getpid(), signal.SIGUSR1)
+
+t = Thread(target=send_signal, daemon=True)
+t.start()
+
+with psycopg.connect({dsn!r}) as conn:
+    cur = conn.cursor()
+    timeout = False
+    try:
+        cur.execute("select pg_sleep(2)")
+    except Timeout:
+        timeout = True
+
+    assert timeout, "signal not received"
+    assert (
+        conn.info.transaction_status == psycopg.pq.TransactionStatus.INERROR
+    ), f"transaction status: {{conn.info.transaction_status!r}}"
+
+    conn.rollback()
+    cur.execute("select 1")
+    assert cur.fetchone() == (1,)
+"""
+    proc = sp.run([sys.executable, "-s", "-c", script])
+    assert proc.returncode == 0
+
+
+@pytest.mark.slow
+@pytest.mark.subprocess
 @pytest.mark.crdb("skip")
 def test_ctrl_c(conn, dsn):
     conn.autocommit = True

@@ -562,8 +562,15 @@ class AsyncConnection(BaseConnection[Row]):
             return await waiting.wait_async(
                 gen, self.pgconn.socket, interval=interval, timeout=timeout
             )
-        except _INTERRUPTED:
-            if self.pgconn.transaction_status == ACTIVE:
+        except e.Error:
+            raise
+        except (Exception, *_INTERRUPTED) as exc:
+            # An exception which is not ours comes from a signal handler: handle
+            # it as a Ctrl-C. In a pipeline it may just be a bad parameter of a
+            # query being queued, so leave the running ones alone.
+            if self.pgconn.transaction_status == ACTIVE and not (
+                self._pipeline and isinstance(exc, Exception)
+            ):
                 # On Ctrl-C, try to cancel the query in the server, otherwise
                 # the connection will remain stuck in ACTIVE state.
                 try:
