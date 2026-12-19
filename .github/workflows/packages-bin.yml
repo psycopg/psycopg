@@ -50,7 +50,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [x86_64, ppc64le, aarch64, riscv64]
+        # ppc64le and riscv64 dropped in 3.4: very few downloads on manylinux,
+        # none on musllinux, for about 35% of the size of each release.
+        # See https://github.com/psycopg/psycopg/issues/1558
+        arch: [x86_64, aarch64]
         pyver: [cp311, cp312, cp313, cp314, cp315]
         platform: [manylinux, musllinux]
 
@@ -82,10 +85,8 @@ jobs:
         env:
           CIBW_MANYLINUX_X86_64_IMAGE: manylinux2014
           CIBW_MANYLINUX_AARCH64_IMAGE: manylinux_2_28
-          CIBW_MANYLINUX_PPC64LE_IMAGE: manylinux2014
-          CIBW_MANYLINUX_RISCV64_IMAGE: quay.io/pypa/manylinux_2_39_riscv64
           CIBW_BUILD: ${{matrix.pyver}}-${{matrix.platform}}_${{matrix.arch}}
-          CIBW_ARCHS_LINUX: auto aarch64 ppc64le riscv64
+          CIBW_ARCHS_LINUX: auto aarch64
           CIBW_BEFORE_ALL_LINUX: ./tools/ci/wheel_linux_before_all.sh
           CIBW_REPAIR_WHEEL_COMMAND: >-
             ./tools/ci/strip_wheel.sh {wheel}
