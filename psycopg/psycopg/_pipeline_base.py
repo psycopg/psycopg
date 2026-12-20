@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 
 PendingResult: TypeAlias = (
-    "tuple[BaseCursor[Any, Any], tuple[Key, Prepare, bytes] | None] | None"
+    "tuple[BaseCursor[Any, Any], tuple[Key | None, Prepare, bytes]] | None"
 )
 
 FATAL_ERROR = pq.ExecStatus.FATAL_ERROR
@@ -178,11 +178,9 @@ class BasePipeline:
             elif result.status == PIPELINE_ABORTED:
                 raise e.PipelineAborted("pipeline aborted")
         else:
-            cursor, prepinfo = queued
-            if prepinfo:
-                key, prep, name = prepinfo
-                # Update the prepare state of the query.
-                cursor._conn._prepared.validate(key, prep, name, results)
+            cursor, (key, prep, name) = queued
+            # Update the prepare state of the query.
+            cursor._conn._prepared.validate(key, prep, name, results)
             cursor._check_results(results)
             cursor._set_results(results)
 

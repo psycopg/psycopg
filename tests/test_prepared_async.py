@@ -394,6 +394,30 @@ async def test_discarding_statements(aconn, stmt):
     await aconn.execute("INSERT INTO testdisc (data) values (%s)", ["bar"])
 
 
+@pytest.mark.parametrize("stmt", ["DEALLOCATE ALL", "DISCARD ALL"])
+@pytest.mark.parametrize("prepare", [None, True, False])
+async def test_discarding_statements_repeated(aconn, stmt, prepare):
+    # The statement must clear the cache even if it was already executed,
+    # whether it is counted, prepared, or never to be prepared.
+    await aconn.set_autocommit(True)
+    aconn.prepare_threshold = 2
+    for i in range(4):
+        await aconn.execute(stmt, prepare=prepare)
+        cur = await aconn.execute("select %s::int", [i], prepare=True)
+        assert await cur.fetchone() == (i,)
+        assert aconn._prepared._names
+
+
+async def test_rollback_to_savepoint_repeated(aconn):
+    aconn.prepare_threshold = 5
+    await aconn.execute("SAVEPOINT sp")
+    for i in range(4):
+        await aconn.execute("ROLLBACK TO SAVEPOINT sp")
+        assert not aconn._prepared._names
+        await aconn.execute("select %s::int", [i], prepare=True)
+        assert aconn._prepared._names
+
+
 @pytest.mark.parametrize("stmt", ["DISCARD SEQUENCES", "DEALLOCATE foo"])
 async def test_non_discarding_statements(aconn, stmt):
     await aconn.set_autocommit(True)
