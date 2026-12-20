@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import sys
 import time
+import select
 import socket
 import logging
 import weakref
@@ -12,12 +13,12 @@ import pytest
 
 import psycopg
 from psycopg import errors as e
-from psycopg import pq
+from psycopg import pq, waiting
 from psycopg.rows import tuple_row
 from psycopg.conninfo import conninfo_to_dict, make_conninfo, timeout_from_conninfo
 from psycopg._conninfo_utils import get_param
 
-from .acompat import asleep, skip_async, skip_sync
+from .acompat import asleep, is_async, skip_async, skip_sync
 from .test_adapt import make_bin_dumper, make_dumper
 from ._test_cursor import my_row_factory
 from ._test_connection import testctx  # noqa: F401  # fixture
@@ -1075,6 +1076,61 @@ async def test_interrupt_cancel_error(aconn, monkeypatch, caplog):
     messages = [r.message for r in caplog.records]
     assert any(
         "query cancellation interrupted (OperationalError)" in m for m in messages
+    )
+
+
+def interrupt_on_reply(conn, monkeypatch):
+    """
+    Interrupt the next query on `!conn` once the server has replied, but
+    before the reply is read.
+    """
+    wait_name = "wait_async" if is_async(conn) else "wait"
+    orig_wait = getattr(waiting, wait_name)
+
+    async def wait_interrupted(gen, fileno, **kwargs):
+        monkeypatch.setattr(waiting, wait_name, orig_wait)
+        next(gen)  # send the query
+        assert select.select([fileno], [], [], 5.0)[0]
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(waiting, wait_name, wait_interrupted)
+
+
+@pytest.mark.parametrize("autocommit", [True, False])
+async def test_interrupt_query_error(aconn, monkeypatch, caplog, autocommit):
+    # If the query fails before the cancellation reaches it, the connection
+    # must remain usable and the error must not replace the interruption.
+    caplog.set_level(logging.WARNING, logger="psycopg")
+    await aconn.set_autocommit(autocommit)
+    await aconn.execute("select 1")  # start the transaction, if any
+
+    interrupt_on_reply(aconn, monkeypatch)
+    with pytest.raises(KeyboardInterrupt):
+        await aconn.execute("select 1 / (select 0)")
+
+    assert not aconn.closed
+    assert not caplog.records
+    if not autocommit:
+        assert aconn.info.transaction_status == pq.TransactionStatus.INERROR
+        await aconn.rollback()
+    cur = await aconn.execute("select 2")
+    assert await cur.fetchone() == (2,)
+
+
+@pytest.mark.crdb_skip("copy")
+async def test_interrupt_query_error_busy(aconn, monkeypatch, caplog):
+    # If the query fails but the connection is still busy, close it.
+    caplog.set_level(logging.WARNING, logger="psycopg")
+    await aconn.set_autocommit(True)
+
+    interrupt_on_reply(aconn, monkeypatch)
+    with pytest.raises(KeyboardInterrupt):
+        await aconn.execute("copy (select 1) to stdout")
+
+    assert aconn.closed
+    messages = [r.message for r in caplog.records]
+    assert any(
+        "query cancellation interrupted (ProgrammingError)" in m for m in messages
     )
 
 

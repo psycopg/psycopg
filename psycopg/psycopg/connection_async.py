@@ -559,14 +559,16 @@ class AsyncConnection(BaseConnection[Row]):
                         "query not terminated after cancellation: closing connection"
                     )
                     self.pgconn.finish()
+                except e.Error as ex:
+                    # The query failed by itself before the cancellation
+                    # could reach it: the connection is fine (#1573), unless
+                    # there is something left to consume.
+                    if self.pgconn.transaction_status == ACTIVE:
+                        self._close_interrupted(ex)
                 except BaseException as ex:
                     # Interrupted again (e.g. a second Ctrl-C) or failed while
                     # cancelling: the connection is in an unknown state (#1435).
-                    logger.warning(
-                        "query cancellation interrupted (%s): closing connection",
-                        type(ex).__name__,
-                    )
-                    self.pgconn.finish()
+                    self._close_interrupted(ex)
                     # Let a new interruption bubble up, but don't let an error
                     # replace the interruption we are handling.
                     if not isinstance(ex, Exception):
