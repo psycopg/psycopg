@@ -539,6 +539,14 @@ class BaseConnection(Generic[Row]):
                     " from sending closing prepared statement message"
                 )
 
+    def _close_interrupted(self, ex: BaseException) -> None:
+        """Close a connection left in unknown state cancelling a query."""
+        logger.warning(
+            "query cancellation interrupted (%s): closing connection",
+            type(ex).__name__,
+        )
+        self.pgconn.finish()
+
     def _check_connection_ok(self) -> None:
         if self.pgconn.status == OK:
             return
