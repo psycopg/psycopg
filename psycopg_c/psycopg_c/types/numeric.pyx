@@ -71,8 +71,12 @@ cdef int _int_classes_init() except -1:
     else:
         classes = int
 
+    # Don't write the global again if another thread got here first: the
+    # threads which have seen it set read it without the lock, and replacing
+    # the tuple would free the one they are using.
     with _init_lock:
-        _int_classes = classes
+        if _int_classes is None:
+            _int_classes = classes
     return 0
 
 

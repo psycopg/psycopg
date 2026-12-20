@@ -122,11 +122,14 @@ cdef int _uuid_init() except -1:
 
     safe_unknown = uuid.SafeUUID.unknown
     uuid_type = uuid.UUID
+    # Don't write the globals again if another thread got here first: the
+    # threads which have seen them set read them without the lock.
     with _init_lock:
-        _uuid_int_offset = int_offset
-        _uuid_safe_offset = safe_offset
-        _uuid_safe_unknown = safe_unknown
-        _uuid_type = uuid_type
+        if _uuid_type is None:
+            _uuid_int_offset = int_offset
+            _uuid_safe_offset = safe_offset
+            _uuid_safe_unknown = safe_unknown
+            _uuid_type = uuid_type
     return 0
 
 
