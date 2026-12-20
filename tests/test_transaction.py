@@ -98,7 +98,7 @@ def test_interrupted_enter_broken(conn_cls, dsn, monkeypatch):
     def wait_broken(*args, **kwargs):
         monkeypatch.undo()
         wait(*args, **kwargs)
-        conn.close()
+        conn.pgconn.finish()
         raise ExpectedException("broken")
 
     monkeypatch.setattr(conn, "wait", wait_broken)

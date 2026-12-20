@@ -7,6 +7,8 @@ if a compiler is available.
 
 # Copyright (C) 2020 The Psycopg Team
 
+cimport cython
+
 from psycopg_c cimport pq
 from psycopg_c.pq cimport libpq
 from psycopg_c._psycopg cimport oids
@@ -41,6 +43,13 @@ cdef extern from *:
     """
     int ARRAYSIZE(void *array)
 
+
+# Protect the module globals initialised on first use.
+#
+# Take it before reading the global to decide if to initialise it, and to
+# write it. Don't hold it while calling into Python (importing etc.). Code
+# using the global after such check doesn't need the lock.
+cdef cython.pymutex _init_lock
 
 include "_psycopg/adapt.pyx"
 include "_psycopg/copy.pyx"

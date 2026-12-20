@@ -528,7 +528,7 @@ if __name__ == '__main__':
 )
 def test_concurrent_close(dsn, conn):
     # Test issue #608: concurrent closing shouldn't hang the server
-    # (although, at the moment, it doesn't cancel a running query).
+    # and should cancel a running query.
     pid = conn.info.backend_pid
     conn.autocommit = True
 
@@ -549,13 +549,8 @@ def test_concurrent_close(dsn, conn):
         th.join()
         time.sleep(0.5)
         t = time.time()
-        # TODO: this check can pass if we issue a cancel on close, which is
-        # a change in behaviour to be considered better.
-        # cur = conn1.execute(
-        #     "select query from pg_stat_activity where pid = %s",
-        #     [pid],
-        # )
-        # assert not cur.fetchone()
+        cur = conn1.execute("select query from pg_stat_activity where pid = %s", [pid])
+        assert not cur.fetchone()
         assert t - t0 < 2
 
 

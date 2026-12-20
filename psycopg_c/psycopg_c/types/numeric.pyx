@@ -53,7 +53,27 @@ int pg_lltoa(int64_t value, char *a);
 # global to hold types considered as integer python types
 # _IntOrSubclassDumper and _MixedNumericDumper ctors
 # change it to int or (int, numpy.integer) once
-_int_classes = None
+cdef object _int_classes = None
+
+
+cdef int _int_classes_init() except -1:
+    global _int_classes
+
+    cdef bint done
+    with _init_lock:
+        done = _int_classes is not None
+    if done:
+        return 0
+
+    if "numpy" in sys.modules:
+        import numpy
+        classes = (int, numpy.integer)
+    else:
+        classes = int
+
+    with _init_lock:
+        _int_classes = classes
+    return 0
 
 
 cdef class _IntDumper(CDumper):
@@ -83,14 +103,7 @@ cdef class _IntOrSubclassDumper(_IntDumper):
     format = PQ_TEXT
 
     def __cinit__(self, cls, context: AdaptContext | None = None):
-        global _int_classes
-
-        if _int_classes is None:
-            if "numpy" in sys.modules:
-                import numpy
-                _int_classes = (int, numpy.integer)
-            else:
-                _int_classes = int
+        _int_classes_init()
 
     cdef Py_ssize_t cdump(self, obj, bytearray rv, Py_ssize_t offset) except -1:
         return dump_int_or_sub_to_text(obj, rv, offset)
@@ -193,6 +206,20 @@ cdef extern from *:
 # It is a 131073 digits number, taking about 57KB, and it is only needed to
 # check values of that size: calculate it on first use and cache it.
 cdef object MAX_NUMERIC_INT = None
+
+
+cdef object _get_max_numeric_int():
+    global MAX_NUMERIC_INT
+
+    with _init_lock:
+        rv = MAX_NUMERIC_INT
+    if rv is None:
+        # Note: use pow(), not '**', which Cython would compile into a
+        # C double pow(), returning inf instead of an exact integer.
+        rv = pow(10_000, MAX_PGDIGITS)
+        with _init_lock:
+            MAX_NUMERIC_INT = rv
+    return rv
 
 
 @cython.final
@@ -590,14 +617,7 @@ cdef class _MixedNumericDumper(CDumper):
     oid = oids.NUMERIC_OID
 
     def __cinit__(self, cls, context: AdaptContext | None = None):
-        global _int_classes
-
-        if _int_classes is None:
-            if "numpy" in sys.modules:
-                import numpy
-                _int_classes = (int, numpy.integer)
-            else:
-                _int_classes = int
+        _int_classes_init()
 
 
 @cython.final
@@ -893,15 +913,9 @@ cdef Py_ssize_t dump_int_to_numeric_binary(
     # Since an integer's weight is ndigits - 1, MAX_PGDIGITS is the last
     # valid count.
     if ndigits > MAX_PGDIGITS:
-        global MAX_NUMERIC_INT
-        if MAX_NUMERIC_INT is None:
-            # Note: use pow(), not '**', which Cython would compile into a
-            # C double pow(), returning inf instead of an exact integer.
-            MAX_NUMERIC_INT = pow(10_000, MAX_PGDIGITS)
-
         # The bit-length estimate may include one leading zero PG digit.
         # Resolve the boundary exactly before rejecting the value.
-        if abs(obj) >= MAX_NUMERIC_INT:
+        if abs(obj) >= _get_max_numeric_int():
             raise e.DataError(
                 "integer too large for PostgreSQL numeric binary format"
                 f" (maximum {MAX_PGDIGITS} base-10000 digits)"

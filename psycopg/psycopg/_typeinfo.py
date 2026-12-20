@@ -9,6 +9,7 @@ information to the adapters if needed.
 
 from __future__ import annotations
 
+import threading
 from typing import TYPE_CHECKING, Any, TypeAlias, overload
 from collections.abc import Iterator, Sequence
 
@@ -219,39 +220,58 @@ class TypesRegistry:
 
     __module__ = "psycopg.types"
 
-    def __init__(self, template: TypesRegistry | None = None):
+    def __init__(
+        self, template: TypesRegistry | None = None, *, _own_lock: bool = True
+    ):
         self._registry: dict[RegistryKey, TypeInfo]
+
+        # Serialize the changes to the registry. Lookups are not locked.
+        # Reentrant, because `TypeInfo._added()` is called holding it.
+        # A registry not shared among threads (the one of a cursor) can use
+        # the lock of its template instead of having its own.
+        self._lock: threading.RLock
+        if template and not _own_lock:
+            self._lock = template._lock
+        else:
+            self._lock = threading.RLock()
 
         # Make a shallow copy: it will become a proper copy if the registry
         # is edited.
         if template:
-            self._registry = template._registry
-            self._own_state = False
-            template._own_state = False
+            with template._lock:
+                self._registry = template._registry
+                self._own_state = False
+                template._own_state = False
         else:
             self.clear()
 
     def clear(self) -> None:
-        self._registry = {}
-        self._own_state = True
+        with self._lock:
+            self._registry = {}
+            self._own_state = True
 
     def add(self, info: TypeInfo) -> None:
-        self._ensure_own_state()
-        if info.oid:
-            self._registry[info.oid] = info
-        if info.array_oid:
-            self._registry[info.array_oid] = info
-        self._registry[info.name] = info
+        with self._lock:
+            self._ensure_own_state()
+            if info.oid:
+                self._registry[info.oid] = info
+            if info.array_oid:
+                self._registry[info.array_oid] = info
+            self._registry[info.name] = info
 
-        if info.regtype and info.regtype not in self._registry:
-            self._registry[info.regtype] = info
+            if info.regtype and info.regtype not in self._registry:
+                self._registry[info.regtype] = info
 
-        # Allow info to customise further their relation with the registry
-        info._added(self)
+            # Allow info to customise further their relation with the registry
+            info._added(self)
 
     def __iter__(self) -> Iterator[TypeInfo]:
+        # The registry can be changed in place by other threads.
+        with self._lock:
+            infos = list(self._registry.values())
+
         seen = set()
-        for t in self._registry.values():
+        for t in infos:
             if id(t) not in seen:
                 seen.add(id(t))
                 yield t

@@ -436,7 +436,7 @@ asyncio.run(main())
 )
 async def test_concurrent_close(dsn, aconn):
     # Test issue #608: concurrent closing shouldn't hang the server
-    # (although, at the moment, it doesn't cancel a running query).
+    # and should cancel a running query.
     pid = aconn.info.backend_pid
     await aconn.set_autocommit(True)
 
@@ -460,13 +460,10 @@ async def test_concurrent_close(dsn, aconn):
             await asyncio.gather(task)
             await asyncio.sleep(0.5)
             t = time.time()
-            # TODO: this statement can pass only if we send cancel on close
-            # but because async cancelling is not available in the libpq,
-            # we'd rather not do it.
-            # cur = await conn1.execute(
-            #     "select query from pg_stat_activity where pid = %s", [pid]
-            # )
-            # assert not await cur.fetchone()
+            cur = await conn1.execute(
+                "select query from pg_stat_activity where pid = %s", [pid]
+            )
+            assert not await cur.fetchone()
             assert t - t0 < 2
 
     await asyncio.wait_for(test(), 5.0)

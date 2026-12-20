@@ -5,6 +5,9 @@
 # Failed tests run up to three times, to take into account flakey tests.
 # Of course the random generator is not re-seeded between runs, in order to
 # repeat the same result.
+#
+# If NO_RETRY is set, run the tests only once: a failure caused by a race
+# condition is not flakiness to tolerate.
 
 set -euo pipefail
 
@@ -20,6 +23,10 @@ for m in ${NOT_MARKERS:-}; do
 done
 
 pytest="python -bb -m pytest --color=yes"
+
+if [[ -n "${NO_RETRY:-}" ]]; then
+    exec $pytest -m "$markers" "$@"
+fi
 
 $pytest -m "$markers" "$@" && exit 0
 

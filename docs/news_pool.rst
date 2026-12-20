@@ -7,6 +7,17 @@
 ``psycopg_pool`` release notes
 ==============================
 
+Future releases
+---------------
+
+psycopg_pool 3.3.5 (unreleased)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- Fix `~ConnectionPool.getconn()` waiting until timeout, instead of raising
+  `PoolClosed` immediately, if the pool is closed at the same time by another
+  thread or task (from :ticket:`#1095`).
+
+
 Current release
 ---------------
 

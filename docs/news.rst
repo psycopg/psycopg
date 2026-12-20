@@ -18,6 +18,8 @@ Psycopg 3.4.0 (unreleased)
 - Add support for :ref:`OAuth authentication <oauth>`: the
   `pq.set_auth_data_hook()` function allows a program to provide OAuth tokens
   and to display the device authorization prompt (:ticket:`#1162`).
+- Add support for :ref:`free-threaded Python <free-threading>` builds, from
+  Python 3.14, including binary packages (:ticket:`#1095`).
 - Add `~psycopg.types.datetime.register_infinity_adapters()` to map between
   Python min/max dates and PostgreSQL infinity (:ticket:`#1368`).
 - Add `~types.catalog.Lsn`, `~types.catalog.Xid`, `~types.catalog.Xid8`,
@@ -35,6 +37,12 @@ Psycopg 3.4.0 (unreleased)
 
 .. rubric:: Other changes
 
+- `Connection.close()` cancels a query running on the connection, for example
+  in another thread, and waits for the connection to be released. Previously
+  the query was left running on the server and the other thread might have
+  received inconsistent errors (:ticket:`#608`).
+- Fix registering adapters and types from several threads at the same time,
+  which might lose some of them (:ticket:`#1095`).
 - Add several missing libpq functions (:ticket:`#1500`).
 - List dumping to arrays ported to C, resulting in 3 to 20x speedup
   (:ticket:`#1539`).
@@ -44,6 +52,9 @@ Psycopg 3.4.0 (unreleased)
 Psycopg 3.3.11 (unreleased)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+- Fix the first use from several threads of a dumper registered by class
+  name, such as the `~uuid.UUID` one, which might fail with "cannot adapt
+  type" (from :ticket:`#1095`).
 - Release the query result when a cursor is closed. Previously it was kept in
   memory as long as the cursor object was alive (:ticket:`#1547`).
 - Fix `ClientCursor.mogrify()` discarding the results of a previous query

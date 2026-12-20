@@ -39,6 +39,7 @@ def pytest_configure(config):
         "dns: the test requires dnspython to run",
         "postgis: the test requires the PostGIS extension to run",
         "numpy: the test requires numpy module to be installed",
+        "free_threading: the test verifies concurrent access from threads",
     ]
 
     for marker in markers:
@@ -58,6 +59,8 @@ def pytest_report_header(config):
     rv = [f"default selector: {selectors.DefaultSelector.__name__}"]
     if (loop := config.getoption("--loop")) != "default":
         rv.append(f"asyncio loop: {loop}")
+    if hasattr(sys, "_is_gil_enabled"):
+        rv.append(f"GIL enabled: {sys._is_gil_enabled()}")
 
     return rv
 
