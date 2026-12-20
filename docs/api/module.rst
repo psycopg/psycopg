@@ -21,6 +21,34 @@ it also exposes the `module-level objects`__ required by the specification.
 
    .. versionadded:: 3.4
 
+.. autofunction:: set_interrupt_exceptions
+
+   If one of these exceptions is raised while a connection is waiting for the
+   result of a query, the query is cancelled on the server and the connection
+   is left in a usable state, as it happens on Ctrl-C (see
+   :ref:`async-ctrl-c`). The exception is then raised as usual.
+
+   By default the exceptions are `!KeyboardInterrupt`, `!SystemExit`,
+   `asyncio.CancelledError`. You may want to add the exceptions raised by
+   signal handlers in your program, for instance implementing a timeout:
+   without it, the connection is left executing the query and further
+   commands fail with an error such as *another command is already in
+   progress*. For example, using Celery's soft time limit::
+
+       from celery.exceptions import SoftTimeLimitExceeded
+
+       psycopg.set_interrupt_exceptions(
+           [*psycopg.get_interrupt_exceptions(), SoftTimeLimitExceeded]
+       )
+
+   The setting is global and affects every connection in the process.
+
+   .. versionadded:: 3.4
+
+.. autofunction:: get_interrupt_exceptions
+
+   .. versionadded:: 3.4
+
 .. data:: capabilities
 
     An object that can be used to verify that the client library used by

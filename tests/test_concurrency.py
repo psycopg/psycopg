@@ -297,6 +297,65 @@ with psycopg.connect({dsn!r}) as conn:
 
 @pytest.mark.slow
 @pytest.mark.subprocess
+@pytest.mark.skipif(sys.platform == "win32", reason="no SIGUSR1 on Windows")
+@pytest.mark.timing
+@pytest.mark.crdb_skip("cancel")
+@pytest.mark.parametrize("pipeline", [False, True])
+def test_signal_handler_exception(dsn, pipeline):
+    # An exception raised by a signal handler (e.g. a timeout) cancels the
+    # running query, as Ctrl-C does, if registered as interrupt exception.
+    script = f"""\
+import os
+import time
+import signal
+import psycopg
+from threading import Thread
+from contextlib import nullcontext
+
+class Timeout(Exception):
+    pass
+
+def handler(signum, frame):
+    raise Timeout()
+
+signal.signal(signal.SIGUSR1, handler)
+psycopg.set_interrupt_exceptions([*psycopg.get_interrupt_exceptions(), Timeout])
+
+def send_signal():
+    time.sleep(1)
+    os.kill(os.getpid(), signal.SIGUSR1)
+
+t = Thread(target=send_signal, daemon=True)
+t.start()
+
+with psycopg.connect({dsn!r}) as conn:
+    cur = conn.cursor()
+    timeout = False
+    try:
+        with conn.pipeline() if {pipeline!r} else nullcontext():
+            cur.execute("select pg_sleep(2)")
+            cur.fetchone()
+    except Timeout:
+        timeout = True
+
+    assert timeout, "signal not received"
+    assert (
+        conn.info.transaction_status == psycopg.pq.TransactionStatus.INERROR
+    ), f"transaction status: {{conn.info.transaction_status!r}}"
+
+    conn.rollback()
+    cur.execute("select 1")
+    assert cur.fetchone() == (1,)
+"""
+    t0 = time.time()
+    proc = sp.run([sys.executable, "-s", "-c", script])
+    t = time.time() - t0
+    assert proc.returncode == 0
+    assert 1 < t < 2
+
+
+@pytest.mark.slow
+@pytest.mark.subprocess
 @pytest.mark.crdb("skip")
 def test_ctrl_c(conn, dsn):
     conn.autocommit = True

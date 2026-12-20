@@ -34,6 +34,9 @@ Psycopg 3.4.0 (unreleased)
 - Pass the notices received while connecting to the first handler added with
   `~Connection.add_notice_handler()`. Previously they were lost
   (:ticket:`#1291`).
+- Add `set_interrupt_exceptions()` to customize which exceptions cancel a
+  running query, for instance the ones raised by a signal handler
+  (:ticket:`#1578`).
 
 .. rubric:: Other changes
 
