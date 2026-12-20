@@ -166,13 +166,21 @@ class PrepareManager:
             return key
 
     def validate(
-        self, key: Key, prep: Prepare, name: bytes, results: Sequence[PGresult]
+        self, key: Key | None, prep: Prepare, name: bytes, results: Sequence[PGresult]
     ) -> None:
-        """Validate cached entry with 'key' by checking query 'results'.
+        """Validate the state of the cache by checking query 'results'.
+
+        'key' is the entry added by the query, as returned by
+        `maybe_add_to_cache()`. It must be called for every query, even when
+        no entry was added, because any query may discard the statements
+        prepared on the server.
 
         Possibly record a command to perform maintenance on the database side.
         """
         if self._should_discard(prep, results):
+            return
+
+        if key is None:
             return
 
         if not self._check_results(results):

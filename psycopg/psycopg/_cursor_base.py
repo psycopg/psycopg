@@ -302,17 +302,13 @@ class BaseCursor(Generic[ConnectionType, Row]):
         key = self._conn._prepared.maybe_add_to_cache(pgq, prep, name)
 
         if self._conn._pipeline:
-            queued = None
-            if key is not None:
-                queued = (key, prep, name)
-            self._conn._pipeline.result_queue.append((self, queued))
+            self._conn._pipeline.result_queue.append((self, (key, prep, name)))
             return
 
         # run the query
         results = yield from execute(self._pgconn)
 
-        if key is not None:
-            self._conn._prepared.validate(key, prep, name, results)
+        self._conn._prepared.validate(key, prep, name, results)
 
         self._check_results(results)
         self._set_results(results)

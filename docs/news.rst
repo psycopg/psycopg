@@ -42,6 +42,10 @@ Psycopg 3.3.11 (unreleased)
   cancellation, fails before the cancellation takes effect (:ticket:`#1573`).
 - Fix `Pipeline.sync()` hanging when `~pq.PGconn.flush()` leaves unsent
   bytes in libpq's output buffer (:ticket:`#1581`).
+- Fix prepared statements not discarded on :sql:`DISCARD ALL`,
+  :sql:`DEALLOCATE ALL`, :sql:`ROLLBACK`, and other statements invalidating
+  them, if the same statement was already executed on the connection
+  (:ticket:`#1585`).
 
 
 Current release
