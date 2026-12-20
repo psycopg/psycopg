@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import enum
 import decimal
+import threading
 from math import exp, isinf, isnan
 from typing import Any
 from decimal import Decimal
@@ -99,6 +100,32 @@ def test_dump_int_numeric_binary_limits():
     for val in (limit, -limit):
         with pytest.raises(psycopg.DataError, match="maximum 32768 base-10000 digits"):
             Transformer().dump_sequence([val], [PyFormat.AUTO])
+
+
+@pytest.mark.slow
+def test_dump_int_numeric_binary_too_large_threads():
+    # The limit is cached on first use: only the first call in a process can
+    # race, so this is a smoke test for free-threaded builds, not deterministic.
+    val = 10_000**32_768
+    nthreads = 8
+    barrier = threading.Barrier(nthreads)
+    errors: list[BaseException] = []
+
+    def worker() -> None:
+        try:
+            barrier.wait()
+            for sign in (1, -1):
+                with pytest.raises(psycopg.DataError, match="maximum 32768"):
+                    Transformer().dump_sequence([sign * val], [PyFormat.AUTO])
+        except BaseException as ex:
+            errors.append(ex)
+
+    threads = [threading.Thread(target=worker) for i in range(nthreads)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors
 
 
 @pytest.mark.parametrize(

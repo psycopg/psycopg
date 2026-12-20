@@ -192,7 +192,22 @@ cdef extern from *:
 # The smallest integer that doesn't fit in a numeric (10_000 ** MAX_PGDIGITS).
 # It is a 131073 digits number, taking about 57KB, and it is only needed to
 # check values of that size: calculate it on first use and cache it.
+# On free-threaded builds several threads might see it unset at the same time,
+# so the initialisation is protected by a critical section on a lock object.
 cdef object MAX_NUMERIC_INT = None
+cdef object MAX_NUMERIC_INT_LOCK = object()
+
+
+cdef object get_max_numeric_int():
+    global MAX_NUMERIC_INT
+    cdef object rv
+    with cython.critical_section(MAX_NUMERIC_INT_LOCK):
+        if MAX_NUMERIC_INT is None:
+            # Note: use pow(), not '**', which Cython would compile into a
+            # C double pow(), returning inf instead of an exact integer.
+            MAX_NUMERIC_INT = pow(10_000, MAX_PGDIGITS)
+        rv = MAX_NUMERIC_INT
+    return rv
 
 
 @cython.final
@@ -893,15 +908,9 @@ cdef Py_ssize_t dump_int_to_numeric_binary(
     # Since an integer's weight is ndigits - 1, MAX_PGDIGITS is the last
     # valid count.
     if ndigits > MAX_PGDIGITS:
-        global MAX_NUMERIC_INT
-        if MAX_NUMERIC_INT is None:
-            # Note: use pow(), not '**', which Cython would compile into a
-            # C double pow(), returning inf instead of an exact integer.
-            MAX_NUMERIC_INT = pow(10_000, MAX_PGDIGITS)
-
         # The bit-length estimate may include one leading zero PG digit.
         # Resolve the boundary exactly before rejecting the value.
-        if abs(obj) >= MAX_NUMERIC_INT:
+        if abs(obj) >= get_max_numeric_int():
             raise e.DataError(
                 "integer too large for PostgreSQL numeric binary format"
                 f" (maximum {MAX_PGDIGITS} base-10000 digits)"
