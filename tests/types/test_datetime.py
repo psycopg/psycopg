@@ -935,6 +935,74 @@ class TestInterval:
         with pytest.raises(DataError):
             cur.fetchone()[0]
 
+    @pytest.mark.pg(">= 17")
+    @pytest.mark.crdb("skip", reason="infinite intervals")
+    @pytest.mark.parametrize("fmt_out", pq.Format)
+    @pytest.mark.parametrize("expr", ["infinity", "-infinity"])
+    def test_load_interval_infinity(self, conn, expr, fmt_out):
+        cur = conn.cursor(binary=fmt_out)
+        cur.execute("select %s::interval", (expr,))
+        with pytest.raises(DataError):
+            cur.fetchone()
+
+    @pytest.mark.pg(">= 17")
+    @pytest.mark.crdb("skip", reason="infinite intervals")
+    def test_load_interval_infinity_array(self, conn):
+        cur = conn.execute("select array['infinity', '1 day']::interval[]")
+        with pytest.raises(DataError):
+            cur.fetchone()
+
+    @crdb_skip_datestyle
+    @pytest.mark.parametrize(
+        "data",
+        [
+            "",
+            "infinity",
+            "-infinity",
+            "garbage",
+            "1",
+            "--1 day",
+            "1 yearx",
+            "1 day garbage",
+            "1 day 1 year",
+            "1 year 1 year",
+            "00:00",
+            "00:00:01.",
+            "00:00:01xyz",
+            "1 day 00:00:01 extra",
+            "1 day\x00junk",
+        ],
+    )
+    def test_load_interval_bad(self, conn, data):
+        conn.execute("set IntervalStyle to postgres")
+        oid = conn.adapters.types["interval"].oid
+        loader = conn.adapters.get_loader(oid, pq.Format.TEXT)(oid, conn)
+        with pytest.raises(DataError):
+            loader.load(data.encode())
+
+    @crdb_skip_datestyle
+    @pytest.mark.parametrize(
+        "data", ['{infinity,"1 day"}', '{"1 day",garbage}', '{"1 day",1}']
+    )
+    def test_load_interval_bad_array(self, conn, data):
+        conn.execute("set IntervalStyle to postgres")
+        oid = conn.adapters.types["interval"].array_oid
+        loader = conn.adapters.get_loader(oid, pq.Format.TEXT)(oid, conn)
+        with pytest.raises(DataError):
+            loader.load(data.encode())
+
+    @crdb_skip_datestyle
+    def test_load_interval_array_elements(self, conn):
+        conn.execute("set IntervalStyle to postgres")
+        oid = conn.adapters.types["interval"].array_oid
+        loader = conn.adapters.get_loader(oid, pq.Format.TEXT)(oid, conn)
+        got = loader.load(b'{"1 day","-1 days +02:00:00",00:00:01.5}')
+        assert got == [
+            dt.timedelta(days=1),
+            dt.timedelta(days=-1, hours=2),
+            dt.timedelta(seconds=1.5),
+        ]
+
     @pytest.mark.pg(">= 15")
     @pytest.mark.crdb("skip", reason="interval microseconds overflow")
     @pytest.mark.parametrize("fmt_out", pq.Format)
