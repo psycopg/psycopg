@@ -28,6 +28,9 @@ Psycopg 3.3.11 (unreleased)
   to ``escape`` in the C implementation (:ticket:`#1555`).
 - Fix `~Connection.rollback()` possibly raising `~errors.PipelineAborted`
   after a failed `~Connection.commit()` in pipeline mode (:ticket:`#1563`).
+- Raise `!DataError` loading infinite :sql:`interval` values in text format,
+  instead of returning a zero `!timedelta`. Also reject malformed intervals in
+  the C implementation (:ticket:`#1569`).
 - Fix out-of-bounds memory access in the C implementation loading malformed
   arrays, or binary values of unexpected length, from a malicious server:
   raise `!DataError` instead (:ticket:`#1571`).
