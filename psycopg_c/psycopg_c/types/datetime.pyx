@@ -825,6 +825,9 @@ cdef class TimestamptzLoader(_BaseTimestamptzLoader):
         try:
             dt = cdt.datetime_new(
                 y, m, d, vals[3], vals[4], vals[5], us, timezone_utc)
+            # Fast path: the timestamp is already in the connection timezone.
+            if offsecs == 0 and self._time_zone is timezone_utc:
+                return dt
             dt -= tzoff
             return PyObject_CallFunctionObjArgs(
                 datetime_astimezone, <PyObject *>dt, <PyObject *>self._time_zone, NULL)
@@ -879,6 +882,8 @@ cdef class TimestamptzBinaryLoader(_BaseTimestamptzLoader):
                 dt = pg_datetimetz_epoch + delta
             else:
                 dt = pg_datetimetz_epoch - delta
+            if self._time_zone is timezone_utc:
+                return dt
             return PyObject_CallFunctionObjArgs(
                 datetime_astimezone, <PyObject *>dt, <PyObject *>self._time_zone, NULL)
 
