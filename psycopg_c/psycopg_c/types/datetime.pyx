@@ -7,7 +7,7 @@ Cython adapters for date/time types.
 from cpython cimport datetime as cdt
 from libc.limits cimport INT_MAX, INT_MIN
 from libc.stdint cimport int64_t, uint64_t
-from libc.string cimport memset, strchr
+from libc.string cimport memcmp, memset, strchr
 from cpython.dict cimport PyDict_GetItem
 from cpython.object cimport PyObject, PyObject_CallFunctionObjArgs
 
@@ -44,6 +44,13 @@ cdef enum:
     INTERVALSTYLE_OTHERS = 0
     INTERVALSTYLE_SQL_STANDARD = 1
     INTERVALSTYLE_POSTGRES = 2
+
+# Units of the date part of an interval, in the order they appear
+cdef enum:
+    INTERVAL_UNIT_NONE = -1
+    INTERVAL_UNIT_YEARS = 0
+    INTERVAL_UNIT_MONTHS = 1
+    INTERVAL_UNIT_DAYS = 2
 
 cdef enum:
     PG_DATE_EPOCH_DAYS = 730120  # date(2000, 1, 1).toordinal()
@@ -892,90 +899,111 @@ cdef class IntervalLoader(CLoader):
         if self._style == INTERVALSTYLE_OTHERS:
             return self._cload_notimpl(data, length)
 
-        cdef int us = 0
-        cdef int64_t days = 0, secs = 0
-        cdef char sign
-        cdef int64_t val
+        # Parse the format "[-]1 years [-]2 mons [-]3 days [-]04:05:06.789",
+        # where every part is optional, but at least one must be present.
+        # Don't read past `end`: array elements are not NUL-terminated.
         cdef const char *ptr = data
-        cdef const char *sep
-        cdef const char *end = ptr + length
+        cdef const char *end = data + length
+        cdef int64_t days = 0, secs = 0, val = 0, mins, ss
+        cdef int us = 0, unit, prev_unit = INTERVAL_UNIT_NONE
+        cdef char sign = 0
+
+        if ptr == end:
+            self._cload_error(data, length)
 
         while True:
-            # If there are spaces, there is a [+|-]n [days|months|years]
-            sep = strchr(ptr, b' ')
-            if sep == NULL or sep > end:
+            sign = ptr[0]
+            if sign == b'-' or sign == b'+':
+                ptr += 1
+            ptr = _parse_number(ptr, end, &val)
+            if ptr == NULL:
+                self._cload_error(data, length)
+
+            # A colon after the number: we are at the time part.
+            if ptr < end and ptr[0] == b':':
                 break
 
-            if ptr[0] == b'-' or ptr[0] == b'+':
-                sign = ptr[0]
-                ptr += 1
+            # Otherwise there must be a unit, in the years, mons, days order.
+            if ptr >= end or ptr[0] != b' ':
+                self._cload_error(data, length)
+            ptr += 1
+            if end - ptr >= 4 and memcmp(ptr, b"year", 4) == 0:
+                unit = INTERVAL_UNIT_YEARS
+                ptr += 4
+            elif end - ptr >= 3 and memcmp(ptr, b"mon", 3) == 0:
+                unit = INTERVAL_UNIT_MONTHS
+                ptr += 3
+            elif end - ptr >= 3 and memcmp(ptr, b"day", 3) == 0:
+                unit = INTERVAL_UNIT_DAYS
+                ptr += 3
             else:
-                sign = 0
-
-            val = 0
-            ptr = _parse_date_values(ptr, end, &val, 1)
-            if ptr == NULL:
-                s = bytes(data).decode("utf8", "replace")
-                raise e.DataError(f"can't parse interval {s!r}")
+                self._cload_error(data, length)
+            if unit <= prev_unit:
+                self._cload_error(data, length)
+            prev_unit = unit
+            if ptr < end and ptr[0] == b's':
+                ptr += 1
 
             if sign == b'-':
                 val = -val
-
-            if ptr[1] == b'y':
+            if unit == INTERVAL_UNIT_YEARS:
                 days += 365 * val
-            elif ptr[1] == b'm':
+            elif unit == INTERVAL_UNIT_MONTHS:
                 days += 30 * val
-            elif ptr[1] == b'd':
+            else:
                 days += val
-            else:
-                s = bytes(data).decode("utf8", "replace")
-                raise e.DataError(f"can't parse interval {s!r}")
 
-            # Skip the date part word.
-            ptr = strchr(ptr + 1, b' ')
-            if ptr != NULL and ptr < end:
-                ptr += 1
-            else:
-                break
+            if ptr == end:
+                return self._timedelta(data, length, days, 0, 0)
 
-        # Parse the time part if present
-        cdef int64_t vals[3]
-        if ptr != NULL:
-            memset(vals, 0, sizeof(vals))
+            # A space must separate the following part.
+            if ptr[0] != b' ' or ptr + 1 == end:
+                self._cload_error(data, length)
+            ptr += 1
 
-            # Parse the sign of the time part.
-            if ptr[0] == b'-' or ptr[0] == b'+':
-                sign = ptr[0]
-                ptr += 1
-            else:
-                sign = 0
+        # Parse the time part. `val` contains the hours already.
+        ptr = _parse_number(ptr + 1, end, &mins)
+        if ptr == NULL or mins >= 60 or ptr >= end or ptr[0] != b':':
+            self._cload_error(data, length)
+        ptr = _parse_number(ptr + 1, end, &ss)
+        if ptr == NULL or ss >= 60:
+            self._cload_error(data, length)
+        secs = ss + 60 * (mins + 60 * val)
 
-            ptr = _parse_date_values(ptr, end, vals, ARRAYSIZE(vals))
+        if ptr < end and ptr[0] == b'.':
+            ptr = _parse_interval_micros(ptr + 1, end, &us)
             if ptr == NULL:
-                s = bytes(data).decode("utf8", "replace")
-                raise e.DataError(f"can't parse interval {s!r}")
+                self._cload_error(data, length)
+        if ptr != end:
+            self._cload_error(data, length)
 
-            secs = vals[2] + 60 * (vals[1] + 60 * vals[0])
-
-            if secs > 86_400:
-                if sign == b'-':
-                    days -= secs // 86_400
-                else:
-                    days += secs // 86_400
+        if secs > 86_400:
+            with cython.cdivision(True):
+                val = secs // 86_400
                 secs %= 86_400
-
-            if ptr[0] == b'.':
-                ptr = _parse_micros(ptr + 1, &us)
-
             if sign == b'-':
-                secs = -secs
-                us = -us
+                days -= val
+            else:
+                days += val
 
+        if sign == b'-':
+            secs = -secs
+            us = -us
+
+        return self._timedelta(data, length, days, secs, us)
+
+    cdef object _timedelta(
+        self, const char *data, size_t length, int64_t days, int64_t secs, int us
+    ):
         try:
             return _timedelta_new(days, secs, us)
         except OverflowError as ex:
-            s = bytes(data).decode("utf8", "replace")
+            s = data[:length].decode("utf8", "replace")
             raise e.DataError(f"can't parse interval {s!r}: {ex}") from None
+
+    cdef void _cload_error(self, const char *data, size_t length) except *:
+        s = data[:length].decode("utf8", "replace")
+        raise e.DataError(f"can't parse interval {s!r}")
 
     cdef object _cload_notimpl(self, const char *data, size_t length):
         s = bytes(data).decode("utf8", "replace")
@@ -1075,6 +1103,47 @@ cdef const char *_parse_date_values(
 
         ptr += 1
 
+    return ptr
+
+
+cdef const char *_parse_number(const char *ptr, const char *end, int64_t *val):
+    """
+    Parse a non-negative number of up to 15 digits, stopping at `end`.
+
+    Return the pointer after the last digit, NULL if there are no digits or
+    too many of them (no PostgreSQL interval field gets close to the limit).
+    """
+    cdef const char *start = ptr
+    cdef int64_t rv = 0
+    while ptr < end and b'0' <= ptr[0] <= b'9':
+        if ptr - start >= 15:
+            return NULL
+        rv = rv * 10 + (ptr[0] - <char>b'0')
+        ptr += 1
+
+    if ptr == start:
+        return NULL
+    val[0] = rv
+    return ptr
+
+
+cdef const char *_parse_interval_micros(const char *ptr, const char *end, int *us):
+    """
+    Parse 1 to 6 digits of fraction of second, stopping at `end`.
+
+    Return the pointer after the last digit, NULL on error.
+    """
+    cdef const char *start = ptr
+    cdef int rv = 0
+    while ptr < end and b'0' <= ptr[0] <= b'9':
+        if ptr - start >= 6:
+            return NULL
+        rv = rv * 10 + (ptr[0] - <char>b'0')
+        ptr += 1
+
+    if ptr == start:
+        return NULL
+    us[0] = rv * _uspad[ptr - start]
     return ptr
 
 
