@@ -296,9 +296,10 @@ Date and time limits in Python
 PostgreSQL date and time objects can represent values that cannot be
 represented by the Python `datetime` objects:
 
-- dates and timestamps after the year 9999, the special value "infinity";
-- dates and timestamps before the year 1, the special value "-infinity";
+- dates and timestamps after the year 9999, the special value :sql:`infinity`;
+- dates and timestamps before the year 1, the special value :sql:`-infinity`;
 - the time 24:00:00.
+- the intervals :sql:`infinity` and :sql:`-infinity` (from PostgreSQL 17).
 
 Loading these values will raise a `~psycopg.DataError`.
 
