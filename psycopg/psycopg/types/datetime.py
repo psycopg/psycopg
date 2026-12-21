@@ -776,6 +776,11 @@ _pg_date_neg_inf_days = -(2**31)
 _pg_ts_inf_micros = 2**63 - 1
 _pg_ts_neg_inf_micros = -(2**63)
 
+# Infinite intervals (PostgreSQL 17+) have all the fields at their extremes.
+# The text representation is the same in every IntervalStyle.
+_pg_interval_inf = _pack_interval(2**63 - 1, 2**31 - 1, 2**31 - 1)
+_pg_interval_neg_inf = _pack_interval(-(2**63), -(2**31), -(2**31))
+
 
 def _wallclock(obj: datetime) -> datetime:
     # Compare aware datetimes by their wall time: there is no aware
@@ -879,6 +884,61 @@ class InfinityDatetimeNoTzBinaryDumper(DatetimeNoTzBinaryDumper):
             return super().dump(obj)
 
 
+def _infinite_intervals_supported(dumper: Dumper) -> bool:
+    # Before PostgreSQL 17 the text "infinity" is rejected, but the binary
+    # representation is accepted as a huge finite interval: refuse to dump.
+    # Without a connection we cannot know: let the server decide.
+    conn = dumper.connection
+    return not conn or conn.info.server_version >= 170000
+
+
+def _check_inf_interval(supported: bool) -> None:
+    if not supported:
+        raise DataError("infinite intervals require PostgreSQL 17 or later")
+
+
+class InfinityTimedeltaDumper(TimedeltaDumper):
+    """
+    Dump `timedelta.max` and `timedelta.min` as :sql:`infinity` and
+    :sql:`-infinity`.
+    """
+
+    def __init__(self, cls: type, context: AdaptContext | None = None):
+        super().__init__(cls, context)
+        self._inf_ok = _infinite_intervals_supported(self)
+
+    def dump(self, obj: timedelta) -> Buffer | None:
+        if obj == timedelta.max:
+            _check_inf_interval(self._inf_ok)
+            return b"infinity"
+        elif obj == timedelta.min:
+            _check_inf_interval(self._inf_ok)
+            return b"-infinity"
+        else:
+            return super().dump(obj)
+
+
+class InfinityTimedeltaBinaryDumper(TimedeltaBinaryDumper):
+    """
+    Dump `timedelta.max` and `timedelta.min` as binary :sql:`infinity` and
+    :sql:`-infinity`.
+    """
+
+    def __init__(self, cls: type, context: AdaptContext | None = None):
+        super().__init__(cls, context)
+        self._inf_ok = _infinite_intervals_supported(self)
+
+    def dump(self, obj: timedelta) -> Buffer | None:
+        if obj == timedelta.max:
+            _check_inf_interval(self._inf_ok)
+            return _pg_interval_inf
+        elif obj == timedelta.min:
+            _check_inf_interval(self._inf_ok)
+            return _pg_interval_neg_inf
+        else:
+            return super().dump(obj)
+
+
 class InfinityDateLoader(DateLoader):
     """Load :sql:`infinity` and :sql:`-infinity` as `date.max` and `date.min`."""
 
@@ -977,15 +1037,52 @@ class InfinityTimestamptzBinaryLoader(TimestamptzBinaryLoader):
             return super().load(data)
 
 
+class InfinityIntervalLoader(IntervalLoader):
+    """
+    Load :sql:`infinity` and :sql:`-infinity` as `timedelta.max` and
+    `timedelta.min`.
+    """
+
+    def load(self, data: Buffer) -> timedelta:
+        raw = bytes(data)
+        if raw == b"infinity":
+            return timedelta.max
+        elif raw == b"-infinity":
+            return timedelta.min
+        else:
+            return super().load(data)
+
+
+class InfinityIntervalBinaryLoader(IntervalBinaryLoader):
+    """
+    Load binary :sql:`infinity` and :sql:`-infinity` as `timedelta.max` and
+    `timedelta.min`.
+    """
+
+    def load(self, data: Buffer) -> timedelta:
+        raw = bytes(data)
+        if raw == _pg_interval_inf:
+            return timedelta.max
+        elif raw == _pg_interval_neg_inf:
+            return timedelta.min
+        else:
+            return super().load(data)
+
+
 def register_infinity_adapters(context: AdaptContext | None = None) -> None:
     r"""
-    Map Python's `!date` and `!datetime` extremes to PostgreSQL infinities.
+    Map Python's `!date`, `!datetime`, `!timedelta` extremes to PostgreSQL
+    infinities.
 
     Register adapters converting PostgreSQL :sql:`infinity`/:sql:`-infinity`
     dates and timestamps to `!date`\.\ `~datetime.date.max`/\
     `~datetime.date.min` and `!datetime`\.\ `~datetime.datetime.max`/\
-    `~datetime.datetime.min`, and back. Infinite timestamps with timezone
-    load as UTC datetimes.
+    `~datetime.datetime.min`, and intervals to `!timedelta`\.\
+    `~datetime.timedelta.max`/\ `~datetime.timedelta.min`, and back.
+    Infinite timestamps with timezone load as UTC datetimes.
+
+    Infinite intervals are only available from PostgreSQL 17: dumping
+    `!timedelta.max`/\ `!min` to an older server raises `~psycopg.DataError`.
 
     Note that, after registration, the Python `!max` and `!min` values cannot
     be used to represent their own finite values anymore, as they are dumped as
@@ -1013,3 +1110,8 @@ def register_infinity_adapters(context: AdaptContext | None = None) -> None:
     adapters.register_loader("timestamp", InfinityTimestampBinaryLoader)
     adapters.register_loader("timestamptz", InfinityTimestamptzLoader)
     adapters.register_loader("timestamptz", InfinityTimestamptzBinaryLoader)
+
+    adapters.register_dumper(timedelta, InfinityTimedeltaDumper)
+    adapters.register_dumper(timedelta, InfinityTimedeltaBinaryDumper)
+    adapters.register_loader("interval", InfinityIntervalLoader)
+    adapters.register_loader("interval", InfinityIntervalBinaryLoader)

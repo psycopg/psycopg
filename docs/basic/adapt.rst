@@ -306,8 +306,10 @@ Loading these values will raise a `~psycopg.DataError`.
 If you only need to handle the PostgreSQL values :sql:`infinity` and
 :sql:`-infinity` you can use the
 `~psycopg.types.datetime.register_infinity_adapters()` function, which maps
-`!date.`\ `~datetime.date.min`/\ `~datetime.date.max` and `!datetime.`\
-`~datetime.datetime.min`/\ `~datetime.datetime.max` to infinities::
+`!date.`\ `~datetime.date.min`/\ `~datetime.date.max`, `!datetime.`\
+`~datetime.datetime.min`/\ `~datetime.datetime.max`, and `!timedelta.`\
+`~datetime.timedelta.min`/\ `~datetime.timedelta.max` to infinities
+(infinite intervals are available from PostgreSQL 17)::
 
     import datetime
     from psycopg.types.datetime import register_infinity_adapters
