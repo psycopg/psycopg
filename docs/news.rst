@@ -36,6 +36,8 @@ Psycopg 3.3.11 (unreleased)
   raise `!DataError` instead (:ticket:`#1571`).
 - Don't close the connection if a query, interrupted by Ctrl-C or by a task
   cancellation, fails before the cancellation takes effect (:ticket:`#1573`).
+- Fix `Pipeline.sync()` hanging when `~pq.PGconn.flush()` leaves unsent
+  bytes in libpq's output buffer (:ticket:`#1581`).
 
 
 Current release
