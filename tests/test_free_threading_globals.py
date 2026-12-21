@@ -96,6 +96,32 @@ def work(conn, i):
         conn.execute("select %b", [10 ** 200_000])
 """
 
+cold_cases["load_caches"] = """
+import struct
+from decimal import Decimal
+from psycopg.adapt import PyFormat, Transformer
+
+# Values filling the module caches of the loaders, with no round trip to
+# narrow the race: a decimal context for each precision, a timezone for each
+# offset.
+dumper = Transformer().get_dumper(Decimal(1), PyFormat.BINARY)
+numerics = [
+    dumper.dump(Decimal(f"1e{w}") + Decimal(f"1e-{s}"))
+    for w in range(0, 120, 4)
+    for s in range(1, 40, 3)
+]
+timetzs = [struct.pack("!qi", 0, off) for off in range(-50400, 50401, 900)]
+
+def work(conn, i):
+    tx = Transformer(conn)
+    loader = tx.get_loader(conn.adapters.types["numeric"].oid, pq.Format.BINARY)
+    for data in numerics:
+        loader.load(data)
+    loader = tx.get_loader(conn.adapters.types["timetz"].oid, pq.Format.BINARY)
+    for data in timetzs:
+        loader.load(data)
+"""
+
 cold_cases["array"] = """
 from decimal import Decimal
 

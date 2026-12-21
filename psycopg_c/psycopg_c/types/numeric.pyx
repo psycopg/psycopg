@@ -9,7 +9,7 @@ from libc.math cimport isinf
 from cpython.mem cimport PyMem_Free
 from libc.stdint cimport *
 from libc.string cimport memcpy, memset, strlen
-from cpython.dict cimport PyDict_GetItem, PyDict_SetItem
+from cpython.dict cimport PyDict_GetItem, PyDict_SetDefault
 from cpython.long cimport PyLong_AsLongLong, PyLong_FromLong, PyLong_FromLongLong
 from cpython.long cimport PyLong_FromString, PyLong_FromUnsignedLong
 from cpython.long cimport PyLong_FromUnsignedLongLong
@@ -588,11 +588,11 @@ cdef class NumericBinaryLoader(CLoader):
             shift = dscale - (ndigits - weight - 1) * DEC_DIGITS
 
             key = (weight + 2) * DEC_DIGITS + dscale
+            # The cache values are never replaced, so the borrowed references
+            # stay valid even if other threads add the same key concurrently.
             pctx = PyDict_GetItem(_contexts, key)
             if pctx == NULL:
-                ctx = Context(prec=key)
-                PyDict_SetItem(_contexts, key, ctx)
-                pctx = <PyObject *>ctx
+                pctx = PyDict_SetDefault(_contexts, key, Context(prec=key))
 
             return (
                 Decimal(val if sign == NUMERIC_POS else -val)

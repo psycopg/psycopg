@@ -8,7 +8,7 @@ from cpython cimport datetime as cdt
 from libc.limits cimport INT_MAX, INT_MIN
 from libc.stdint cimport int64_t, uint64_t
 from libc.string cimport memset, strchr
-from cpython.dict cimport PyDict_GetItem
+from cpython.dict cimport PyDict_GetItem, PyDict_SetDefault
 from cpython.object cimport PyObject, PyObject_CallFunctionObjArgs
 
 
@@ -1226,10 +1226,10 @@ cdef object _timezone_from_seconds(int sec, __cache={}):  # no-cython-lint
     if ptr != NULL:
         return <object>ptr
 
+    # Don't replace a value in the cache: other threads may be using it as a
+    # borrowed reference.
     delta = cdt.timedelta_new(0, sec, 0)
-    tz = timezone(delta)
-    __cache[pysec] = tz
-    return tz
+    return <object>PyDict_SetDefault(__cache, pysec, timezone(delta))
 
 
 cdef object _get_timestamp_load_error(
@@ -1287,8 +1287,9 @@ cdef object _timezone_from_connection(pq.PGconn pgconn):
         )
         zi = timezone.utc
 
-    _timezones[tzname] = zi
-    return zi
+    # Don't replace a value in the cache: other threads may be using it as a
+    # borrowed reference.
+    return <object>PyDict_SetDefault(_timezones, tzname, zi)
 
 
 cdef const char *_get_datestyle(pq.PGconn pgconn):
