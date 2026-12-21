@@ -271,6 +271,7 @@ def test_dead_client(pool_cls, dsn):
     def worker(i, timeout):
         try:
             with p.connection(timeout=timeout) as conn:
+                got.append(i)
                 conn.execute("select pg_sleep(0.3)")
                 results.append(i)
         except pool.PoolTimeout:
@@ -279,9 +280,17 @@ def test_dead_client(pool_cls, dsn):
 
     with pool_cls(dsn, min_size=min_size(pool_cls, 2), max_size=2) as p:
         results: list[int] = []
-        ts = [
+        got: list[int] = []
+
+        # Make sure the first two workers get the connections: the order in
+        # which threads compete for the pool lock is not guaranteed.
+        ts = [spawn(worker, args=(i, 0.4)) for i in range(2)]
+        while len(got) < 2:
+            sleep(0.01)
+
+        ts += [
             spawn(worker, args=(i, timeout))
-            for i, timeout in enumerate([0.4, 0.4, 0.1, 0.4, 0.4])
+            for i, timeout in enumerate([0.1, 0.4, 0.4], start=2)
         ]
         gather(*ts)
 
