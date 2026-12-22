@@ -144,6 +144,29 @@ def test_deallocate_failed_execution(conn):
     assert len(stmts) == 0
 
 
+def test_deallocate_failed_execution_threshold(conn):
+    # A counted query failing when it crosses the threshold is deallocated
+    # and its count starts again, as it happens with prepare=True.
+    conn.set_autocommit(True)
+    conn.prepare_threshold = 2
+    for i in range(2):
+        conn.execute("select 10 / %s::int", [1])
+
+    with pytest.raises(conn.DataError):
+        conn.execute("select 10 / %s::int", [0])
+
+    assert not conn._prepared._names
+    assert not conn._prepared._counts
+
+    res = []
+    for i in range(3):
+        conn.execute("select 10 / %s::int", [1])
+        stmts = get_prepared_statements(conn)
+        res.append(len(stmts))
+
+    assert res == [0, 0, 1]
+
+
 def test_deallocate_failed_execution_rollback(conn):
     conn.prepare_threshold = 0
     with pytest.raises(conn.DataError):
