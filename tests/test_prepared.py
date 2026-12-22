@@ -391,6 +391,30 @@ def test_discarding_statements(conn, stmt):
     conn.execute("INSERT INTO testdisc (data) values (%s)", ["bar"])
 
 
+@pytest.mark.parametrize("stmt", ["DEALLOCATE ALL", "DISCARD ALL"])
+@pytest.mark.parametrize("prepare", [None, True, False])
+def test_discarding_statements_repeated(conn, stmt, prepare):
+    # The statement must clear the cache even if it was already executed,
+    # whether it is counted, prepared, or never to be prepared.
+    conn.set_autocommit(True)
+    conn.prepare_threshold = 2
+    for i in range(4):
+        conn.execute(stmt, prepare=prepare)
+        cur = conn.execute("select %s::int", [i], prepare=True)
+        assert cur.fetchone() == (i,)
+        assert conn._prepared._names
+
+
+def test_rollback_to_savepoint_repeated(conn):
+    conn.prepare_threshold = 5
+    conn.execute("SAVEPOINT sp")
+    for i in range(4):
+        conn.execute("ROLLBACK TO SAVEPOINT sp")
+        assert not conn._prepared._names
+        conn.execute("select %s::int", [i], prepare=True)
+        assert conn._prepared._names
+
+
 @pytest.mark.parametrize("stmt", ["DISCARD SEQUENCES", "DEALLOCATE foo"])
 def test_non_discarding_statements(conn, stmt):
     conn.set_autocommit(True)
