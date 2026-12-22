@@ -179,10 +179,16 @@ class TestDate:
 
 def _infinity_values(
     pytype: str,
-) -> tuple[dt.date, dt.date] | tuple[dt.datetime, dt.datetime]:
+) -> (
+    tuple[dt.date, dt.date]
+    | tuple[dt.datetime, dt.datetime]
+    | tuple[dt.timedelta, dt.timedelta]
+):
     """Return the Python values mapped to infinity for the given type."""
     if pytype == "date":
         return (dt.date.max, dt.date.min)
+    elif pytype == "interval":
+        return (dt.timedelta.max, dt.timedelta.min)
     elif pytype == "timestamp":
         return (dt.datetime.max, dt.datetime.min)
     else:
@@ -193,9 +199,17 @@ def _infinity_values(
         )
 
 
+INFINITY_TYPES = [
+    "date",
+    "timestamp",
+    "timestamptz",
+    pytest.param("interval", marks=pytest.mark.pg(">= 17")),
+]
+
+
 @crdb_skip_infinity
 class TestInfinityAdapters:
-    @pytest.mark.parametrize("pytype", ["date", "timestamp", "timestamptz"])
+    @pytest.mark.parametrize("pytype", INFINITY_TYPES)
     @pytest.mark.parametrize("fmt_in", PyFormat)
     def test_dump_infinity(self, conn, pytype, fmt_in):
         cur = conn.cursor()
@@ -206,7 +220,7 @@ class TestInfinityAdapters:
         ).fetchone()
         assert rec == ("infinity", "-infinity")
 
-    @pytest.mark.parametrize("pytype", ["date", "timestamp", "timestamptz"])
+    @pytest.mark.parametrize("pytype", INFINITY_TYPES)
     @pytest.mark.parametrize("fmt_out", pq.Format)
     def test_load_infinity(self, conn, pytype, fmt_out):
         cur = conn.cursor(binary=fmt_out)
@@ -225,6 +239,48 @@ class TestInfinityAdapters:
         register_infinity_adapters(cur)
         with pytest.raises(DataError, match="too large"):
             cur.execute(f"select '12000-01-01'::{pytype}").fetchone()
+
+    @pytest.mark.pg(">= 17")
+    @pytest.mark.parametrize(
+        "intervalstyle", ["postgres", "sql_standard", "iso_8601", "postgres_verbose"]
+    )
+    @pytest.mark.parametrize("fmt_in", PyFormat)
+    def test_interval_infinity_intervalstyle(self, conn, intervalstyle, fmt_in):
+        cur = conn.cursor(binary=False)
+        register_infinity_adapters(cur)
+        cur.execute(f"set IntervalStyle to {intervalstyle}")
+        vals = _infinity_values("interval")
+        rec = cur.execute(
+            f"select %{fmt_in.value}::interval, %{fmt_in.value}::interval", vals
+        ).fetchone()
+        assert rec == vals
+
+    @pytest.mark.pg(">= 17")
+    @pytest.mark.parametrize("fmt_in", PyFormat)
+    @pytest.mark.parametrize("fmt_out", pq.Format)
+    def test_interval_finite_extremes(self, conn, fmt_in, fmt_out):
+        # Values next to the Python extremes are still finite
+        cur = conn.cursor(binary=fmt_out)
+        register_infinity_adapters(cur)
+        us = dt.timedelta(microseconds=1)
+        vals = (dt.timedelta.max - us, dt.timedelta.min + us)
+        rec = cur.execute(
+            f"select %{fmt_in.value}, %{fmt_in.value}, "
+            f"%{fmt_in.value}::interval = 'infinity'",
+            vals + (dt.timedelta.max,),
+        ).fetchone()
+        assert rec == vals + (True,)
+
+    @pytest.mark.pg("< 17")
+    @pytest.mark.parametrize("val", ["max", "min"])
+    @pytest.mark.parametrize("fmt_in", PyFormat)
+    def test_dump_interval_infinity_old_server(self, conn, val, fmt_in):
+        # Before PostgreSQL 17 the binary infinity would be stored as a huge
+        # finite interval: don't send it.
+        cur = conn.cursor()
+        register_infinity_adapters(cur)
+        with pytest.raises(DataError, match="PostgreSQL 17"):
+            cur.execute(f"select %{fmt_in.value}", (getattr(dt.timedelta, val),))
 
     @pytest.mark.parametrize(
         "tzname", ["Europe/Rome", "America/New_York", "Asia/Kolkata"]
@@ -1122,7 +1178,7 @@ def test_load_binary_bad_length(typename, size):
             loader.load(b"\x00" * length)
 
 
-@pytest.mark.parametrize("typename, size", BINARY_SIZES[:1] + BINARY_SIZES[3:5])
+@pytest.mark.parametrize("typename, size", BINARY_SIZES[:1] + BINARY_SIZES[3:])
 def test_load_binary_infinity_bad_length(conn, typename, size):
     cur = conn.cursor()
     register_infinity_adapters(cur)
