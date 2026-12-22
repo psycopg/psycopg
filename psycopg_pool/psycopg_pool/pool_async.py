@@ -743,7 +743,7 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
                         f"connection left in status {sname} by configure function"
                         f" {self._configure}: discarded"
                     )
-            except BaseException:
+            except CLIENT_EXCEPTIONS:
                 await self._close_connection(conn)
                 raise
 

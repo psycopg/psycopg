@@ -657,7 +657,7 @@ class ConnectionPool(Generic[CT], BasePool):
                     raise e.ProgrammingError(
                         f"connection left in status {sname} by configure function {self._configure}: discarded"
                     )
-            except BaseException:
+            except CLIENT_EXCEPTIONS:
                 self._close_connection(conn)
                 raise
 
