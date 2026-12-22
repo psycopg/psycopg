@@ -240,8 +240,10 @@ class _CompositeLoader(Loader, Generic[T], ABC):
         self._tx.set_loader_types(self.info.field_types, self.format)
 
     def load(self, data: abc.Buffer) -> T:
+        args: Sequence[Any]
         if data == b"()":
-            args = ()
+            # "()" is also how a single NULL field is represented
+            args = (None,) if len(self.info.field_types) == 1 else ()
         else:
             args = self._tx.load_sequence(tuple(_parse_text_record(data[1:-1])))
         return type(self).make_object(args, self.info)
