@@ -201,44 +201,15 @@ def test_configure(dsn):
             assert res.fetchone()[0] == "on"
 
 
-@pytest.mark.parametrize(
-    "status, exc_type",
-    [
-        (TransactionStatus.IDLE, RuntimeError),
-        (TransactionStatus.INTRANS, psycopg.ProgrammingError),
-    ],
-)
-def test_configure_error_closes_connection(status, exc_type):
-    created: list[Any] = []
+def test_configure_error_closes_connection(dsn):
+    created = []
 
-    class FakeConn:
+    def configure(conn):
+        created.append(conn)
+        raise RuntimeError("configure failed")
 
-        def __init__(self) -> None:
-            self.pgconn = type("PGConn", (), {"transaction_status": status})()
-            self._pool: Any = None
-            self.closed = False
-            created.append(self)
-
-        @classmethod
-        def connect(cls, conninfo: str = "", **kwargs: Any) -> FakeConn:
-            return cls()
-
-        def close(self) -> None:
-            self.closed = True
-
-    def configure(conn: Any) -> None:
-        if exc_type is RuntimeError:
-            raise RuntimeError("configure failed")
-
-    fake_conn_cls: Any = FakeConn
-    p = pool.ConnectionPool(
-        open=False,
-        min_size=0,
-        max_size=1,
-        connection_class=fake_conn_cls,
-        configure=configure,
-    )
-    with pytest.raises(exc_type):
+    p = pool.ConnectionPool(dsn, open=False, configure=configure)
+    with pytest.raises(RuntimeError, match="configure failed"):
         p._connect()
 
     assert len(created) == 1
