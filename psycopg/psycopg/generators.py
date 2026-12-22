@@ -286,10 +286,10 @@ def _pipeline_communicate(
                     res.append(r)
 
         if ready & READY_W:
-            pgconn.flush()
-            if not commands:
-                break
-            commands.popleft()()
+            if pgconn.flush() == 0:
+                if not commands:
+                    break
+                commands.popleft()()
 
     return results
 
