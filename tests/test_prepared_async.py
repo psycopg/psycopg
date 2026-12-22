@@ -141,6 +141,29 @@ async def test_deallocate_failed_execution(aconn):
     assert len(stmts) == 0
 
 
+async def test_deallocate_failed_execution_threshold(aconn):
+    # A counted query failing when it crosses the threshold is deallocated
+    # and its count starts again, as it happens with prepare=True.
+    await aconn.set_autocommit(True)
+    aconn.prepare_threshold = 2
+    for i in range(2):
+        await aconn.execute("select 10 / %s::int", [1])
+
+    with pytest.raises(aconn.DataError):
+        await aconn.execute("select 10 / %s::int", [0])
+
+    assert not aconn._prepared._names
+    assert not aconn._prepared._counts
+
+    res = []
+    for i in range(3):
+        await aconn.execute("select 10 / %s::int", [1])
+        stmts = await get_prepared_statements(aconn)
+        res.append(len(stmts))
+
+    assert res == [0, 0, 1]
+
+
 async def test_deallocate_failed_execution_rollback(aconn):
     aconn.prepare_threshold = 0
     with pytest.raises(aconn.DataError):

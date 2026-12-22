@@ -131,8 +131,10 @@ class PrepareManager:
     ) -> Key | None:
         """Handle 'query' for possible addition to the cache.
 
-        If a new entry has been added, return its key. Return None otherwise
-        (meaning the query is already in cache or cache is not enabled).
+        If a new entry has been added, or if a counted query has been moved to
+        the prepared ones, return its key, so that the caller can validate the
+        query results. Return None otherwise (meaning that the query state in
+        the cache didn't change, or that the cache is not enabled).
         """
         # don't do anything if prepared statements are disabled
         if self.prepare_threshold is None:
