@@ -320,10 +320,10 @@ def pipeline_communicate(
                         res.append(r)
 
         if cready & READY_W:
-            pgconn.flush()
-            if not commands:
-                break
-            commands.popleft()()
+            if pgconn.flush() == 0:
+                if not commands:
+                    break
+                commands.popleft()()
 
     return results
 

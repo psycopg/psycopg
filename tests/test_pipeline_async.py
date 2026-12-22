@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import socket
 import logging
 from typing import Any
 from operator import attrgetter
@@ -11,7 +12,7 @@ import psycopg
 from psycopg import errors as e
 from psycopg import pq, waiting
 
-from .acompat import is_async
+from .acompat import AEvent, gather, is_async, spawn
 
 pytestmark = [
     pytest.mark.pipeline,
@@ -674,3 +675,39 @@ async def test_execute_nextset(aconn):
         assert (await cur.fetchall()) == [(2,)]
         assert not cur.nextset()
         assert (await cur.fetchall()) == []
+
+
+async def test_sync_flush(aconn):
+    # Regression test for GH issue #1581: pipeline_communicate() must keep
+    # looping until pgconn.flush() returns 0, otherwise sync() hangs waiting
+    # for a reply to an unsent command.
+    sock = socket.fromfd(aconn.pgconn.socket, socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+
+    done = AEvent()
+    timed_out = AEvent()
+
+    async def watchdog():
+        if not await done.wait_timeout(10):
+            timed_out.set()
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    big = "x" * (2 * 1024 * 1024)
+    t = spawn(watchdog)
+    try:
+        async with aconn.pipeline() as p:
+            cur = await aconn.execute("select length(%s::text)", (big,))
+            await p.sync()
+            assert await cur.fetchone() == (len(big),)
+    except e.OperationalError:
+        if not timed_out.is_set():
+            raise
+    finally:
+        done.set()
+        await gather(t)
+        sock.close()
+
+    assert not timed_out.is_set(), "pipeline.sync() hung with unsent data"
