@@ -13,7 +13,7 @@ from cpython.dict cimport PyDict_GetItem, PyDict_SetDefault
 from cpython.long cimport PyLong_AsLongLong, PyLong_FromLong, PyLong_FromLongLong
 from cpython.long cimport PyLong_FromString, PyLong_FromUnsignedLong
 from cpython.long cimport PyLong_FromUnsignedLongLong
-from cpython.bytes cimport PyBytes_AS_STRING, PyBytes_AsStringAndSize
+from cpython.bytes cimport PyBytes_AS_STRING
 from cpython.float cimport PyFloat_AsDouble, PyFloat_FromDouble
 from cpython.unicode cimport PyUnicode_AsUTF8AndSize, PyUnicode_DecodeUTF8
 
@@ -824,16 +824,17 @@ cdef Py_ssize_t dump_int_to_text(obj, bytearray rv, Py_ssize_t offset) except -1
     cdef long long val
     cdef int overflow
     cdef char *buf
-    cdef char *src
+    cdef const char *src
     cdef Py_ssize_t length
+    cdef object sobj
 
     val = PyLong_AsLongLongAndOverflow(obj, &overflow)
     if not overflow:
         buf = CDumper.ensure_size(rv, offset, MAXINT8LEN + 1)
         length = pg_lltoa(val, buf)
     else:
-        b = bytes(str(obj), "utf-8")
-        PyBytes_AsStringAndSize(b, &src, &length)
+        sobj = str(obj)
+        src = PyUnicode_AsUTF8AndSize(sobj, &length)
         buf = CDumper.ensure_size(rv, offset, length)
         memcpy(buf, src, length)
 
@@ -846,8 +847,9 @@ cdef Py_ssize_t dump_int_or_sub_to_text(
     cdef long long val
     cdef int overflow
     cdef char *buf
-    cdef char *src
+    cdef const char *src
     cdef Py_ssize_t length
+    cdef object sobj
 
     # Ensure an int or a subclass. The 'is' type check is fast.
     # Passing a float must give an error, but passing an Enum should work.
@@ -859,8 +861,8 @@ cdef Py_ssize_t dump_int_or_sub_to_text(
         buf = CDumper.ensure_size(rv, offset, MAXINT8LEN + 1)
         length = pg_lltoa(val, buf)
     else:
-        b = bytes(str(obj), "utf-8")
-        PyBytes_AsStringAndSize(b, &src, &length)
+        sobj = str(obj)
+        src = PyUnicode_AsUTF8AndSize(sobj, &length)
         buf = CDumper.ensure_size(rv, offset, length)
         memcpy(buf, src, length)
 
