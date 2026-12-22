@@ -536,6 +536,19 @@ def test_prepare_counted_query_aborted(conn):
     assert cur.fetchone() == (3,)
 
 
+@pytest.mark.parametrize("stmt", ["DEALLOCATE ALL", "DISCARD ALL"])
+def test_discarding_statements_repeated(conn, stmt):
+    conn.set_autocommit(True)
+    conn.prepare_threshold = 5
+    for i in range(4):
+        with conn.pipeline():
+            conn.execute(stmt)
+        assert not conn._prepared._names
+        cur = conn.execute("select %s::int", [i], prepare=True)
+        assert cur.fetchone() == (i,)
+        assert conn._prepared._names
+
+
 def test_transaction(conn):
     notices = []
     conn.add_notice_handler(lambda diag: notices.append(diag.message_primary))
