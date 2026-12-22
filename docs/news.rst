@@ -7,11 +7,11 @@
 ``psycopg`` release notes
 =========================
 
-Future releases
+Current release
 ---------------
 
-Psycopg 3.3.11 (unreleased)
-^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Psycopg 3.3.11
+^^^^^^^^^^^^^^
 
 - Fix the first use from several threads of a dumper registered by class
   name, such as the `~uuid.UUID` one, which might fail with "cannot adapt
@@ -49,9 +49,6 @@ Psycopg 3.3.11 (unreleased)
 - Fix loading in text format a composite type with a single field, when the
   field is NULL (:ticket:`#1589`).
 
-
-Current release
----------------
 
 Psycopg 3.3.10
 ^^^^^^^^^^^^^^
