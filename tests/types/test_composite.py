@@ -292,6 +292,30 @@ def test_load_composite(conn, testcomp, fmt_out):
 
 
 @pytest.mark.parametrize("fmt_out", pq.Format)
+def test_load_one_field_composite_null(conn, fmt_out):
+    conn.execute("create type onefield as (f text)")
+    info = CompositeInfo.fetch(conn, "onefield")
+    register_composite(info, conn)
+
+    cur = conn.cursor(binary=fmt_out)
+    res = cur.execute("select row(null)::onefield").fetchone()[0]
+    assert res == (None,)
+    res = cur.execute("select array[row(null)::onefield]").fetchone()[0]
+    assert res == [(None,)]
+
+
+@pytest.mark.parametrize("fmt_out", pq.Format)
+def test_load_empty_composite(conn, fmt_out):
+    conn.execute("create type nofields as ()")
+    info = CompositeInfo.fetch(conn, "nofields")
+    register_composite(info, conn)
+
+    cur = conn.cursor(binary=fmt_out)
+    res = cur.execute("select row()::nofields").fetchone()[0]
+    assert res == ()
+
+
+@pytest.mark.parametrize("fmt_out", pq.Format)
 def test_load_recursive_composite(conn, testcomp, fmt_out):
     info = CompositeInfo.fetch(conn, "testcomp")
     info2 = CompositeInfo.fetch(conn, "testcomp2")

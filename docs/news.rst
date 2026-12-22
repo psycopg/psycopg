@@ -90,6 +90,8 @@ Psycopg 3.3.11 (unreleased)
   :sql:`DEALLOCATE ALL`, :sql:`ROLLBACK`, and other statements invalidating
   them, if the same statement was already executed on the connection
   (:ticket:`#1585`).
+- Fix loading in text format a composite type with a single field, when the
+  field is NULL (:ticket:`#1589`).
 
 
 Current release
