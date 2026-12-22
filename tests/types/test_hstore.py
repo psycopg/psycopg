@@ -144,6 +144,17 @@ def test_roundtrip_array(hstore, conn, fmt_out):
     assert samp1 == samp
 
 
+@pytest.mark.parametrize("fmt_out", Format)
+def test_load_sql_ascii(hstore, conn, fmt_out):
+    register_hstore(TypeInfo.fetch(conn, "hstore"), conn)
+    # Set the encoding after fetch(), which changes it for the transaction.
+    conn.execute("set client_encoding to sql_ascii")
+    d = {"a": "b", "\xe8": "\xe0", "c": None}
+    cur = conn.cursor(binary=fmt_out)
+    cur.execute("select %s, %s", [d, [d]])
+    assert cur.fetchone() == (d, [d])
+
+
 def test_no_info_error(conn):
     with pytest.raises(TypeError, match="hstore.*extension"):
         register_hstore(None, conn)  # type: ignore[arg-type]

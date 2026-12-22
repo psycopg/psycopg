@@ -94,6 +94,8 @@ Psycopg 3.3.11 (unreleased)
   (:ticket:`#1585`).
 - Fix loading in text format a composite type with a single field, when the
   field is NULL (:ticket:`#1589`).
+- Fix loading :sql:`hstore` in text format when the client encoding is
+  ``SQL_ASCII`` (:ticket:`#1590`).
 
 
 Current release

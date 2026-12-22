@@ -123,7 +123,11 @@ class BaseHstoreBinaryDumper(RecursiveDumper):
 class HstoreLoader(RecursiveLoader):
     def load(self, data: Buffer) -> Hstore:
         loader = self._tx.get_loader(TEXT_OID, self.format)
-        s: str = loader.load(data)
+        s = loader.load(data)
+        if isinstance(s, bytes):
+            # With SQL_ASCII the text loader returns bytes. Decode them as utf-8,
+            # like HstoreBinaryLoader does.
+            s = s.decode()
 
         rv: Hstore = {}
         start = 0
