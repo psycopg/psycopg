@@ -211,6 +211,22 @@ def test_copy_by_oid(conn, val, nptype, pgtypes, fmt):
     assert rec == (int(val),) * len(fnames)
 
 
+@pytest.mark.parametrize("fmt_in", PyFormat)
+@pytest.mark.parametrize(
+    "nptype, ints, pgtype",
+    [
+        ("int16", [5], "smallint[]"),
+        ("int16", [100_000, 5], "integer[]"),
+        ("uint64", [2**70], "numeric[]"),
+    ],
+)
+def test_dump_mixed_list(conn, nptype, ints, pgtype, fmt_in):
+    ph = f"%{fmt_in.value}"
+    obj = [getattr(np, nptype)(3), *ints]
+    cur = conn.execute(f"select {ph}, pg_typeof({ph})::regtype::text", (obj, obj))
+    assert cur.fetchone() == ([3, *ints], pgtype)
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("fmt", PyFormat)
 def test_random(conn, faker, fmt):

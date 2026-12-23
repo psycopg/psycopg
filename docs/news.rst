@@ -94,6 +94,10 @@ Psycopg 3.3.11 (unreleased)
   (:ticket:`#1585`).
 - Fix loading in text format a composite type with a single field, when the
   field is NULL (:ticket:`#1589`).
+- Fix dumping lists of different Python types with the same PostgreSQL type,
+  such as `~decimal.Decimal` and `!int` too large for :sql:`int8`, or
+  `~ipaddress.IPv4Interface` and `~ipaddress.IPv4Address` in binary format,
+  which might fail or silently store wrong values (:ticket:`#1591`).
 
 
 Current release

@@ -17,6 +17,7 @@ from .. import errors as e
 from .. import postgres, pq
 from ..abc import AdaptContext, Buffer, Dumper, DumperKey, Loader, NoneType, Transformer
 from .._oids import INVALID_OID, TEXT_ARRAY_OID, TEXT_OID
+from ..adapt import Dumper as BaseDumper
 from ..adapt import PyFormat, RecursiveDumper, RecursiveLoader
 from .._struct import pack_len, unpack_len
 from .._cmodule import _psycopg
@@ -63,6 +64,35 @@ class BaseListDumper(RecursiveDumper):
         return self._tx.adapters.types["text"]
 
 
+class _MixedItems(dict[type, Any]):
+    """An item for each type found in a list, if they need different dumpers."""
+
+
+class _MixedItemsDumper(BaseDumper):
+    """Dump each item of a list using the dumper for its type."""
+
+    def __init__(self, items: _MixedItems, tx: Transformer, format: PyFormat):
+        super().__init__(_MixedItems, tx)
+        self._dumpers = {t: tx.get_dumper(item, format) for t, item in items.items()}
+        self.oid = next(iter(self._dumpers.values())).oid
+
+    def get_key(self, obj: _MixedItems, format: PyFormat) -> DumperKey:
+        keys = ((t, d.get_key(obj[t], format)) for t, d in self._dumpers.items())
+        return (self.cls, *keys)
+
+    def dump(self, obj: Any) -> Buffer | None:
+        return self._dumpers[type(obj)].dump(obj)
+
+
+def _get_element_dumper(item: Any, tx: Transformer, format: PyFormat) -> Dumper:
+    """
+    Return the dumper for the items of a list from the `_find_element()` result.
+    """
+    if type(item) is _MixedItems:
+        return _MixedItemsDumper(item, tx, format)
+    return tx.get_dumper(item, format)
+
+
 def _find_element_py(L: list[Any], tx: Transformer, format: PyFormat) -> Any:
     """
     Find the first non-null element of a possibly nested list
@@ -89,6 +119,14 @@ def _find_element_py(L: list[Any], tx: Transformer, format: PyFormat) -> Any:
         values = {type(item): item for item in items}
         dumpers = [tx.get_dumper(item, format) for item in values.values()]
         if len({d.oid for d in dumpers}) == 1:
+            # The dumper of one type might not be able to dump the others
+            # (e.g. IPv4Address and IPv4Interface in binary format).
+            if len(set(map(type, dumpers))) > 1:
+                mixed = _MixedItems(values)
+                if int in mixed:
+                    mixed[int] = _widest_int([i for i in items if type(i) is int])
+                if len({tx.get_dumper(i, format).oid for i in mixed.values()}) == 1:
+                    return mixed
             t, v = values.popitem()
         else:
             raise e.DataError(
@@ -101,6 +139,10 @@ def _find_element_py(L: list[Any], tx: Transformer, format: PyFormat) -> Any:
     if t is not int:
         return v
 
+    return _widest_int(items)
+
+
+def _widest_int(items: list[int]) -> int:
     # If we got an int, let's see what is the biggest one in order to
     # choose the smallest OID and allow Postgres to do the right cast.
     imax: int = max(items)
@@ -138,7 +180,7 @@ class ListDumper(BaseListDumper):
         if (item := _find_element(obj, self._tx, format)) is None:
             return self.cls
 
-        sd = self._tx.get_dumper(item, format)
+        sd = _get_element_dumper(item, self._tx, format)
         return (self.cls, sd.get_key(item, format))
 
     def upgrade(self, obj: list[Any], format: PyFormat) -> BaseListDumper:
@@ -150,7 +192,7 @@ class ListDumper(BaseListDumper):
             # Empty lists can only be dumped as text if the type is unknown.
             return self
 
-        sd = self._tx.get_dumper(item, PyFormat.from_pq(self.format))
+        sd = _get_element_dumper(item, self._tx, PyFormat.from_pq(self.format))
         dumper = type(self)(self.cls, self._tx)
         dumper.sub_dumper = sd
 
@@ -264,7 +306,7 @@ class ListBinaryDumper(BaseListDumper):
         if (item := _find_element(obj, self._tx, format)) is None:
             return (self.cls,)
 
-        sd = self._tx.get_dumper(item, format)
+        sd = _get_element_dumper(item, self._tx, format)
         return (self.cls, sd.get_key(item, format))
 
     def upgrade(self, obj: list[Any], format: PyFormat) -> BaseListDumper:
@@ -275,7 +317,7 @@ class ListBinaryDumper(BaseListDumper):
         if (item := _find_element(obj, self._tx, format)) is None:
             return ListDumper(self.cls, self._tx)
 
-        sd = self._tx.get_dumper(item, format.from_pq(self.format))
+        sd = _get_element_dumper(item, self._tx, format.from_pq(self.format))
         dumper = type(self)(self.cls, self._tx)
         dumper.sub_dumper = sd
         info = self._get_base_type_info(sd.oid)

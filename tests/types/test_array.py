@@ -454,6 +454,46 @@ def test_mix_types(conn):
         conn.execute("select %s", ([1, Decimal("0.5")],))
 
 
+fmts_decimal = [
+    (
+        pytest.param(f, marks=pytest.mark.crdb_skip("binary decimal"))
+        if f == PyFormat.BINARY
+        else f
+    )
+    for f in PyFormat
+]
+
+
+@pytest.mark.parametrize("fmt_in", fmts_decimal)
+@pytest.mark.parametrize("big", [10**30, psycopg.types.numeric.IntNumeric(7)])
+def test_mix_types_same_oid(conn, fmt_in, big):
+    cur = conn.cursor()
+    ph = f"%{fmt_in.value}"
+    dec = Decimal("1.5")
+    for obj in ([dec, big], [big, None, dec]):
+        cur.execute(f"select {ph}, pg_typeof({ph})::regtype::text", (obj, obj))
+        assert cur.fetchone() == (obj, "numeric[]")
+
+
+@pytest.mark.crdb_skip("nested array")
+@pytest.mark.parametrize("fmt_in", fmts_decimal)
+def test_mix_types_same_oid_nested(conn, fmt_in):
+    obj = [[None, Decimal("1.5")], [10**30, None]]
+    cur = conn.execute(f"select %{fmt_in.value}", (obj,))
+    assert cur.fetchone()[0] == obj
+
+
+@pytest.mark.parametrize("fmt_in", fmts_decimal)
+def test_mix_types_same_oid_reuse(conn, fmt_in):
+    # Lists of different types mustn't share the same dumper on the cursor.
+    cur = conn.cursor()
+    dec = Decimal("1.5")
+    big = psycopg.types.numeric.IntNumeric(10**30)
+    for obj in ([dec, 10**30], [dec, big], [dec, dec], [big, big], [big, dec]):
+        cur.execute(f"select %{fmt_in.value}", (obj,))
+        assert cur.fetchone()[0] == obj
+
+
 @pytest.mark.parametrize("fmt_in", PyFormat)
 def test_empty_list_mix(conn, fmt_in):
     objs = list(range(3))

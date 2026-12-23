@@ -68,6 +68,18 @@ def test_network_mixed_size_array(conn, fmt_in):
     assert val == got
 
 
+@crdb_skip_inet
+@pytest.mark.parametrize("fmt_in", PyFormat)
+def test_address_interface_array(conn, fmt_in):
+    addr = ipaddress.ip_address("192.168.0.1")
+    iface = ipaddress.ip_interface("192.168.0.1/24")
+    iface6 = ipaddress.ip_interface("2001:db8::1/64")
+    cur = conn.cursor()
+    for val in ([addr, iface], [iface, addr], [iface6, None, addr]):
+        cur.execute(f"select %{fmt_in.value}", (val,))
+        assert cur.fetchone()[0] == val
+
+
 @pytest.mark.crdb_skip("copy")
 @pytest.mark.parametrize("fmt_out", pq.Format)
 @pytest.mark.parametrize("val", ["127.0.0.1/32", "::ffff:102:300/128"])
