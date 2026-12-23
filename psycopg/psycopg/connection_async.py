@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Self, cast, overload
 from contextlib import asynccontextmanager
 from collections.abc import AsyncGenerator, AsyncIterator
 
-from . import _connecting
+from . import _connecting, _interrupt
 from . import errors as e
 from . import generators, pq, waiting
 from .abc import RV, AdaptContext, ConnDict, ConnParam, Params, PQGen, Query
@@ -51,11 +51,6 @@ BINARY = pq.Format.BINARY
 IDLE = pq.TransactionStatus.IDLE
 ACTIVE = pq.TransactionStatus.ACTIVE
 INTRANS = pq.TransactionStatus.INTRANS
-
-if True:  # ASYNC
-    _INTERRUPTED = (asyncio.CancelledError, KeyboardInterrupt, SystemExit)
-else:
-    _INTERRUPTED = (KeyboardInterrupt, SystemExit)
 
 logger = logging.getLogger("psycopg")
 
@@ -609,10 +604,12 @@ class AsyncConnection(BaseConnection[Row]):
             return await waiting.wait_async(
                 gen, self.pgconn.socket, interval=interval, timeout=timeout
             )
-        except _INTERRUPTED:
+        except _interrupt.exceptions:
             if self.pgconn.transaction_status == ACTIVE:
-                # On Ctrl-C, try to cancel the query in the server, otherwise
-                # the connection will remain stuck in ACTIVE state.
+                # On Ctrl-C, or on the other exceptions configured by
+                # set_interrupt_exceptions(), try to cancel the query in the
+                # server, otherwise the connection will remain stuck in ACTIVE
+                # state.
                 try:
                     await self._try_cancel(timeout=5.0)
                     await waiting.wait_async(

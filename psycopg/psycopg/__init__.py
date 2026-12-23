@@ -21,6 +21,7 @@ from .dbapi20 import BINARY, DATETIME, NUMBER, ROWID, STRING, Binary, Date
 from .dbapi20 import DateFromTicks, Time, TimeFromTicks, Timestamp, TimestampFromTicks
 from .version import __version__ as __version__  # noqa: F401
 from ._pipeline import Pipeline
+from ._interrupt import get_interrupt_exceptions, set_interrupt_exceptions
 from .connection import Connection
 from .raw_cursor import AsyncRawCursor, AsyncRawServerCursor, RawCursor, RawServerCursor
 from ._connecting import connecting_class
@@ -80,6 +81,7 @@ __all__ = [
     "connecting_class",
     "Copy",
     "Cursor",
+    "get_interrupt_exceptions",
     "IsolationLevel",
     "Notify",
     "Pipeline",
@@ -87,6 +89,7 @@ __all__ = [
     "RawServerCursor",
     "Rollback",
     "ServerCursor",
+    "set_interrupt_exceptions",
     "Transaction",
     "Xid",
     # DBAPI exports

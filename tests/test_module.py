@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 
 from psycopg._cmodule import _psycopg
@@ -67,3 +69,27 @@ from {cpackage} import __version__
 assert __version__
 """)
     assert not cp.stdout
+
+
+def test_interrupt_exceptions():
+    import asyncio
+
+    import psycopg
+
+    orig = psycopg.get_interrupt_exceptions()
+    assert set(orig) == {KeyboardInterrupt, SystemExit, asyncio.CancelledError}
+
+    class MyTimeout(Exception):
+        pass
+
+    try:
+        psycopg.set_interrupt_exceptions([*orig, MyTimeout])
+        assert psycopg.get_interrupt_exceptions() == (*orig, MyTimeout)
+
+        bads: list[Any] = [["KeyboardInterrupt"], [int], [MyTimeout()]]
+        for bad in bads:
+            with pytest.raises(TypeError):
+                psycopg.set_interrupt_exceptions(bad)
+            assert psycopg.get_interrupt_exceptions() == (*orig, MyTimeout)
+    finally:
+        psycopg.set_interrupt_exceptions(orig)
