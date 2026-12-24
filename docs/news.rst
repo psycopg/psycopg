@@ -56,6 +56,13 @@ Psycopg 3.4.0 (unreleased)
 - Drop support for Python 3.10 (:ticket:`#1546`).
 
 
+Psycopg 3.3.12 (unreleased)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- Fix connection left open on exit from the connection context if the final
+  commit or rollback fails or is cancelled (:ticket:`#1594`).
+
+
 Current release
 ---------------
 

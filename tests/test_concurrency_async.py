@@ -9,10 +9,12 @@ import subprocess as sp
 from asyncio import create_task
 from asyncio.queues import Queue
 
+import anyio
 import pytest
 
 import psycopg
 from psycopg import errors as e
+from psycopg import waiting
 
 
 @pytest.mark.slow
@@ -467,6 +469,21 @@ async def test_concurrent_close(dsn, aconn):
             assert t - t0 < 2
 
     await asyncio.wait_for(test(), 5.0)
+
+
+async def test_context_cancelled_close(aconn, monkeypatch):
+    # In a cancelled AnyIO scope every await reaching the event loop is
+    # cancelled again, including the ones in the rollback on exit.
+    await aconn.set_autocommit(True)
+    # Yield to the event loop even if the rollback has nothing to wait for.
+    monkeypatch.setattr(waiting, "MAX_BUSY_TIME", 0)
+    with anyio.CancelScope() as scope:
+        async with aconn:
+            scope.cancel()
+            await asyncio.sleep(1)
+
+    assert scope.cancelled_caught
+    assert aconn.closed
 
 
 @pytest.mark.parametrize("what", ["commit", "rollback", "error"])

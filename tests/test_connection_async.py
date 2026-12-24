@@ -311,6 +311,18 @@ async def test_context_rollback(aconn_cls, aconn, dsn):
             assert await cur.fetchall() == []
 
 
+@pytest.mark.crdb_skip("deferrable")
+async def test_context_commit_error_close(aconn):
+    await aconn.execute(
+        "create temp table deferred (id int unique deferrable initially deferred)"
+    )
+    with pytest.raises(e.UniqueViolation):
+        async with aconn:
+            await aconn.execute("insert into deferred values (1), (1)")
+
+    assert aconn.closed
+
+
 async def test_context_close(aconn):
     async with aconn:
         await aconn.execute("select 1")
