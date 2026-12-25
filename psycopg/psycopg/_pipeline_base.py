@@ -150,7 +150,18 @@ class BasePipeline:
 
         exception = None
         while self.result_queue:
-            if not (results := (yield from fetch_many(self.pgconn))):
+            try:
+                results = yield from fetch_many(self.pgconn)
+            except e.OperationalError as exc:
+                # A disconnect while draining can mask the server's fatal error.
+                if (
+                    exception is not None
+                    and self.pgconn.status == BAD
+                    and exception.diag.severity_nonlocalized == "FATAL"
+                ):
+                    raise exception from exc
+                raise
+            if not results:
                 # No more results to fetch, but there may still be pending
                 # commands.
                 break
