@@ -209,13 +209,19 @@ jobs:
           $PgSvc.Start()
         shell: powershell
 
-      - name: Export GitHub Actions cache environment variables
+      - name: Restore libpq build from cache
+        # Don't build the libpq here if missing: run build-and-cache-libpq.yml
+        uses: actions/cache/restore@v6
+        with:
+          path: C:/vcpkg/installed/x64-windows-release
+          fail-on-cache-miss: true
+          key: libpq-windows-${{ matrix.arch }}-${{ hashFiles('tools/ci/build_libpq.ps1') }}
+
+      - name: Add the libpq to the PATH
         uses: actions/github-script@v9
         with:
           script: |
             const path = require('path')
-            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
-            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
             core.addPath(path.join(process.env.VCPKG_INSTALLATION_ROOT, 'installed/x64-windows-release/lib'));
             core.addPath(path.join(process.env.VCPKG_INSTALLATION_ROOT, 'installed/x64-windows-release/bin'));
 
@@ -227,7 +233,6 @@ jobs:
         with:
           package-dir: psycopg_binary
         env:
-          VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite" # cache vcpkg
           CIBW_BUILD: ${{matrix.pyver}}-${{matrix.arch}}
           CIBW_ARCHS_WINDOWS: AMD64 x86
           CIBW_BEFORE_BUILD_WINDOWS: '.\tools\ci\wheel_win32_before_build.bat'
