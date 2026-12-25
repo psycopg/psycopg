@@ -5,14 +5,17 @@
 
 set -euo pipefail
 
+dir="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+
+# The versions of the libraries. Note: the hash of this file is the key of the
+# cache used by the CI. If you change how the libraries are built, add an entry
+# to the list in the file, in order to refresh the cache.
+source "${dir}/libpq.env"
+
 postgres_version="${LIBPQ_VERSION}"
 openssl_version="${OPENSSL_VERSION}"
-
-# Latest release: https://kerberos.org/dist/
-krb5_version="1.22.2"
-
-# Latest release: https://openldap.org/software/download/
-ldap_version="2.6.16"
+krb5_version="${KRB5_VERSION}"
+ldap_version="${OPENLDAP_VERSION}"
 
 export LIBPQ_BUILD_PREFIX=${LIBPQ_BUILD_PREFIX:-/tmp/libpq.build}
 
