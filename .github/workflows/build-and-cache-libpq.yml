@@ -42,6 +42,7 @@ on:
       - "**"
     paths:
       - .github/workflows/build-and-cache-libpq.yml
+      - tools/ci/build_libpq.ps1
 
 # TODO: move these env vars in an external env file in order to share them
 # across workflows.
@@ -151,5 +152,36 @@ jobs:
             PSYCOPG_IMPL=binary
             LIBPQ_BUILD_PREFIX=/tmp/libpq.build
             PATH="$LIBPQ_BUILD_PREFIX/bin:$PATH"
+
+  # }}}
+
+  windows:  # {{{
+    # Use the same runner of the packages-bin.yml workflow.
+    runs-on: windows-2025
+    if: github.event_name == 'workflow_dispatch' || github.repository == 'psycopg/psycopg'
+
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [win_amd64]
+
+    steps:
+      # there are some other libpq in PATH
+      - run: rm -rf c:/tools/php C:/Strawberry/c/bin
+        shell: bash
+
+      - uses: actions/checkout@v7
+
+      - name: Cache libpq build
+        # The path and the key must be the same in every workflow using them.
+        uses: actions/cache@v6
+        with:
+          path: C:/vcpkg/installed/x64-windows-release
+          key: libpq-windows-${{ matrix.arch }}-${{ hashFiles('tools/ci/build_libpq.ps1') }}
+
+      - name: Build libpq
+        run: ./tools/ci/build_libpq.ps1
+        shell: pwsh
+
 
   # }}}

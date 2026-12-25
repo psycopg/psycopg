@@ -2,8 +2,7 @@
 
 pip install delvewheel wheel
 
-REM A specific version cannot be easily chosen.
-REM https://github.com/microsoft/vcpkg/discussions/25622
-vcpkg install libpq:x64-windows-release
+pwsh -File .\tools\ci\build_libpq.ps1
+if errorlevel 1 exit /b 1
 
 pipx install .\tools\ci\pg_config_vcpkg_stub\
