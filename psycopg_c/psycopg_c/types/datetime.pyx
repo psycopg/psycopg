@@ -475,11 +475,12 @@ cdef class DateBinaryLoader(CLoader):
         _check_length(length, sizeof(bedata))
         memcpy(&bedata, data, sizeof(bedata))
         cdef int days = endian.be32toh(bedata)
-        cdef object pydays = days + PG_DATE_EPOCH_DAYS
+        # Add in 64 bits: infinity is the maximum int32 and would overflow.
+        cdef object pydays = <int64_t>days + PG_DATE_EPOCH_DAYS
         try:
             return PyObject_CallFunctionObjArgs(
                 date_fromordinal, <PyObject *>pydays, NULL)
-        except ValueError:
+        except (ValueError, OverflowError):
             if days < PY_DATE_MIN_DAYS:
                 raise e.DataError("date too small (before year 1)") from None
             else:
@@ -740,12 +741,14 @@ cdef class TimestampBinaryLoader(CLoader):
 
         # Work only with positive values as the cdivision behaves differently
         # with negative values, and cdivision=False adds overhead.
-        cdef int64_t aval = val if val >= 0 else -val
+        # Use an unsigned value, as -val would overflow for the minimum int64
+        # (-infinity).
+        cdef uint64_t aval = <uint64_t>val if val >= 0 else -<uint64_t>val
 
         # Group the micros in biggers stuff or timedelta_new might overflow
         with cython.cdivision(True):
-            secs = aval // 1_000_000
-            micros = aval % 1_000_000
+            secs = <int64_t>(aval // 1_000_000)
+            micros = <int64_t>(aval % 1_000_000)
 
             days = secs // 86_400
             secs %= 86_400
@@ -873,12 +876,14 @@ cdef class TimestamptzBinaryLoader(_BaseTimestamptzLoader):
 
         # Work only with positive values as the cdivision behaves differently
         # with negative values, and cdivision=False adds overhead.
-        cdef int64_t aval = val if val >= 0 else -val
+        # Use an unsigned value, as -val would overflow for the minimum int64
+        # (-infinity).
+        cdef uint64_t aval = <uint64_t>val if val >= 0 else -<uint64_t>val
 
         # Group the micros in biggers stuff or timedelta_new might overflow
         with cython.cdivision(True):
-            secs = aval // 1_000_000
-            micros = aval % 1_000_000
+            secs = <int64_t>(aval // 1_000_000)
+            micros = <int64_t>(aval % 1_000_000)
 
             days = secs // 86_400
             secs %= 86_400

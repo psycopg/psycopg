@@ -136,10 +136,11 @@ jobs:
       - name: Configure memory alignment tests
         if: ${{ matrix.ext == 'align' }}
         run: |
-          echo "CFLAGS=-fsanitize=undefined -Werror=strict-aliasing -Werror=odr -Werror=lto-type-mismatch"
+          echo "CFLAGS=-fsanitize=undefined -Werror=strict-aliasing -Werror=odr -Werror=lto-type-mismatch" \
             >> $GITHUB_ENV
           echo "UBSAN_OPTIONS=halt_on_error=1" >> $GITHUB_ENV
-          echo "PYTEST_ADDOPTS=-v" >> $GITHUB_ENV
+          # With fd capture, a UBSan report is lost if the process aborts.
+          echo "PYTEST_ADDOPTS=-v --capture=sys" >> $GITHUB_ENV
 
       - name: Don't retry failed tests on free-threaded Python
         # A failure there might be a race condition, not a flakey test.
