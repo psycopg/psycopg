@@ -70,6 +70,31 @@ def test_pipeline_broken_conn_exit(conn: psycopg.Connection[Any]) -> None:
     assert closed
 
 
+@pytest.mark.crdb("skip", reason="requires PostgreSQL session termination")
+@pytest.mark.parametrize("sync", [False, True])
+@pytest.mark.parametrize(
+    "query, error",
+    [
+        ("select pg_terminate_backend(pg_backend_pid())", e.AdminShutdown),
+        pytest.param(
+            "select pg_sleep(1)", e.TransactionTimeout, marks=pytest.mark.pg(">= 17")
+        ),
+    ],
+)
+def test_fatal_error(conn, sync, query, error):
+    if error is e.TransactionTimeout:
+        conn.execute("set local transaction_timeout = '100ms'")
+
+    with pytest.raises(error):
+        with conn.pipeline() as p:
+            conn.execute(query)
+            conn.execute("select 1")
+            if sync:
+                p.sync()
+
+    assert conn.broken
+
+
 def test_pipeline_exit_error_noclobber(conn, caplog):
     caplog.set_level(logging.WARNING, logger="psycopg")
     with pytest.raises(ZeroDivisionError):
