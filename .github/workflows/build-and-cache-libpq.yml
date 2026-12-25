@@ -145,7 +145,7 @@ jobs:
 
   windows:  # {{{
     # Use the same runner of the packages-bin.yml workflow.
-    runs-on: windows-2025
+    runs-on: windows-latest
     if: github.event_name == 'workflow_dispatch' || github.repository == 'psycopg/psycopg'
 
     strategy:

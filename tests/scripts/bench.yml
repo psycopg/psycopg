@@ -144,7 +144,7 @@ jobs:
 
   windows:  # {{{
     if: ${{ !inputs.platforms || contains(inputs.platforms, 'windows') }}
-    runs-on: windows-2025
+    runs-on: windows-latest
 
     env:
       PSYCOPG_TEST_DSN: "host=127.0.0.1 dbname=postgres"
