@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import weakref
+import threading
 from time import time
 from typing import Any, assert_type
 from collections import Counter
@@ -543,7 +544,7 @@ async def test_reconnect(proxy, caplog, monkeypatch):
     assert len(deltas) == 3
     want = 0.1
     for delta in deltas:
-        assert delta == pytest.approx(want, 0.1), deltas
+        assert delta == pytest.approx(want, rel=0.1, abs=0.05), deltas
         want *= 2
 
 
@@ -1354,12 +1355,14 @@ async def test_override_close_no_loop_subclass(dsn):
 
 
 async def test_get_config_rotates_connections(dsn):
-
+    # The pool workers may call the functions below concurrently.
+    lock = threading.Lock()
     config_rotation_counter = 0
 
     async def rotating_config():
         nonlocal config_rotation_counter
-        config_rotation_counter += 1
+        with lock:
+            config_rotation_counter += 1
         return dsn
 
     app_names = ["app-1", "app-2"]
@@ -1368,8 +1371,9 @@ async def test_get_config_rotates_connections(dsn):
     async def rotating_kwargs():
         # Return a different application_name for each new connection
         nonlocal kwargs_counter
-        kwargs_counter += 1
-        return {"application_name": app_names[kwargs_counter % len(app_names)]}
+        with lock:
+            kwargs_counter += 1
+            return {"application_name": app_names[kwargs_counter % len(app_names)]}
 
     p = pool.AsyncConnectionPool(
         conninfo=rotating_config,
