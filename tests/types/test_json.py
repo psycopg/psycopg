@@ -1,5 +1,6 @@
 import json
 import logging
+import weakref
 from copy import deepcopy
 from typing import Any
 
@@ -293,6 +294,36 @@ def test_load_customise_context(conn, binary, pgtype):
     got = cur2.fetchone()[0]
     assert got["foo"] == "bar"
     assert got["answer"] == 42
+
+
+def test_bound_methods(conn):
+    class Codec:
+        def __init__(self, offset):
+            self.offset = offset
+
+        def dumps(self, obj):
+            return json.dumps(obj + self.offset)
+
+        def loads(self, data):
+            return json.loads(data) + self.offset
+
+    for offset in (1, 2):
+        codec = Codec(offset)
+        cur = conn.cursor()
+        set_json_dumps(codec.dumps, cur)
+        set_json_loads(codec.loads, cur)
+        cur.execute("select %s::text, '0'::jsonb", (Jsonb(0),))
+        assert cur.fetchone() == (str(offset), offset)
+
+
+def test_bound_method_lifetime(conn, gc_collect):
+    cur = conn.cursor()
+    encoder = json.JSONEncoder()
+    ref = weakref.ref(encoder)
+    set_json_dumps(encoder.encode, cur)
+    del cur, encoder
+    gc_collect()
+    assert ref() is None
 
 
 @pytest.mark.parametrize("binary", [True, False])
