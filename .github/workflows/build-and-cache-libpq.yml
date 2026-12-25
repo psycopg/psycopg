@@ -10,6 +10,10 @@ name: Build and cache libpq
 # This job builds the libpq and then caches the artifacts so that the
 # packages-bin.yml workflow will find the library in the cache.
 #
+# The versions of the libraries are in tools/ci/libpq.env and, for Windows, in
+# tools/ci/vcpkg.json. The cache keys contain a hash of these files: if
+# only the build scripts change the libraries are not built again.
+#
 # You can see the caches at https://github.com/psycopg/psycopg/actions/caches
 #
 # Or from the API:
@@ -27,7 +31,7 @@ name: Build and cache libpq
 #     -H "Accept: application/vnd.github+json" \
 #     -H "Authorization: Bearer $GITHUB_TOKEN" \
 #     -H "X-GitHub-Api-Version: 2022-11-28" \
-#     "https://api.github.com/repos/psycopg/psycopg/actions/caches?key=libpq-manylinux-ppc64le-17.2-3.4.0"
+#     "https://api.github.com/repos/psycopg/psycopg/actions/caches?key=libpq-manylinux-ppc64le-<hash>"
 #
 # ref: https://docs.github.com/en/rest/actions/cache?apiVersion=2022-11-28#delete-github-actions-caches-for-a-repository-using-a-cache-key
 
@@ -42,24 +46,10 @@ on:
       - "**"
     paths:
       - .github/workflows/build-and-cache-libpq.yml
+      - tools/ci/build_libpq.sh
+      - tools/ci/libpq.env
       - tools/ci/build_libpq.ps1
       - tools/ci/vcpkg.json
-
-# TODO: move these env vars in an external env file in order to share them
-# across workflows.
-
-env:
-  # Latest release: https://www.postgresql.org/ftp/source/
-  LIBPQ_VERSION: "18.7"
-  # Note: the libpq and OpenSSL versions used on Windows are pinned separately,
-  # in tools/ci/vcpkg.json, and must be available in vcpkg.
-  # https://vcpkg.io/en/package/libpq
-
-  # Latest release: https://www.openssl.org/source/
-  OPENSSL_VERSION: "3.5.10"
-
-  # Suffix of the libpq cache keys: change it to rebuild the libpq.
-  PQ_FLAGS: ""
 
 concurrency:
   # Cancel older requests of the same workflow in the same branch.
@@ -92,7 +82,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: /tmp/libpq.build
-          key: libpq-${{ matrix.platform }}-${{ matrix.arch }}-${{ env.LIBPQ_VERSION }}-${{ env.OPENSSL_VERSION }}${{ env.PQ_FLAGS }}
+          key: libpq-${{ matrix.platform }}-${{ matrix.arch }}-${{ hashFiles('tools/ci/libpq.env') }}
 
       - name: Build wheels
         uses: pypa/cibuildwheel@v4.2.0
@@ -110,7 +100,6 @@ jobs:
           CIBW_REPAIR_WHEEL_COMMAND: >-
             ./tools/ci/strip_wheel.sh {wheel}
             && auditwheel repair -w {dest_dir} {wheel}
-          CIBW_ENVIRONMENT_PASS_LINUX: LIBPQ_VERSION OPENSSL_VERSION
           CIBW_ENVIRONMENT: >-
             LIBPQ_BUILD_PREFIX=/host/tmp/libpq.build
             PATH="$LIBPQ_BUILD_PREFIX/bin:$PATH"
@@ -136,7 +125,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: /tmp/libpq.build
-          key: libpq-macos-${{ env.LIBPQ_VERSION }}-${{ matrix.arch }}-${{ env.OPENSSL_VERSION }}${{ env.PQ_FLAGS }}
+          key: libpq-macos-${{ matrix.arch }}-${{ hashFiles('tools/ci/libpq.env') }}
 
       - name: Build wheels
         uses: pypa/cibuildwheel@v4.2.0

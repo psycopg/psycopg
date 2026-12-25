@@ -5,7 +5,8 @@ How to make a Psycopg release
 
 - Check if there is a new version of libpq_ or OpenSSL_; in that case
   update ``LIBPQ_VERSION`` and/or ``OPENSSL_VERSION`` in
-  ``.github/workflows/packages-bin.yml``.
+  ``tools/ci/libpq.env`` and, for Windows, the versions in
+  ``tools/ci/vcpkg.json``.
 
     .. _libpq: https://www.postgresql.org/ftp/source/
 

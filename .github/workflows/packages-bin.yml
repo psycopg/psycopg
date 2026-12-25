@@ -4,8 +4,9 @@ name: Build binary packages
 # missing: if they built it, every Python version would try to build and cache
 # the same libpq instance concurrently.
 #
-# Please run the `build-and-cache-libpq.yml` workflow when the libpq/openssl
-# version change in order to update the cache.
+# The `build-and-cache-libpq.yml` workflow updates the cache. The cache keys
+# depend on the files with the versions of the libraries: tools/ci/libpq.env
+# and, for Windows, tools/ci/vcpkg.json.
 
 on:
   push:
@@ -20,19 +21,6 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '28 7 * * sun'
-
-env:
-  # Latest release: https://www.postgresql.org/ftp/source/
-  LIBPQ_VERSION: "18.7"
-  # Note: the libpq and OpenSSL versions used on Windows are pinned separately,
-  # in tools/ci/vcpkg.json, and must be available in vcpkg.
-  # https://vcpkg.io/en/package/libpq
-
-  # Latest release: https://www.openssl.org/source/
-  OPENSSL_VERSION: "3.5.10"
-
-  # Suffix of the libpq cache keys: change it to rebuild the libpq.
-  PQ_FLAGS: ""
 
 concurrency:
   # Cancel older requests of the same workflow in the same branch.
@@ -62,13 +50,16 @@ jobs:
           # https://github.com/pypa/cibuildwheel/discussions/2256
           image: tonistiigi/binfmt:qemu-v8.1.5
 
+      - name: Load the libpq version to check in the tests
+        run: grep '^LIBPQ_VERSION=' tools/ci/libpq.env >> "$GITHUB_ENV"
+
       - name: Restore libpq build from cache
         # Don't build the libpq here if missing: run build-and-cache-libpq.yml
         uses: actions/cache/restore@v6
         with:
           path: /tmp/libpq.build
           fail-on-cache-miss: true
-          key: libpq-${{ matrix.platform }}-${{ matrix.arch }}-${{ env.LIBPQ_VERSION }}-${{ env.OPENSSL_VERSION }}${{ env.PQ_FLAGS }}
+          key: libpq-${{ matrix.platform }}-${{ matrix.arch }}-${{ hashFiles('tools/ci/libpq.env') }}
 
       - name: Create the binary package source tree
         run: python3 ./tools/ci/copy_to_binary.py
@@ -90,7 +81,6 @@ jobs:
             && auditwheel repair -w {dest_dir} {wheel}
           CIBW_TEST_REQUIRES: ./psycopg[test] ./psycopg_pool
           CIBW_TEST_COMMAND: pytest {project}/tests
-          CIBW_ENVIRONMENT_PASS_LINUX: LIBPQ_VERSION OPENSSL_VERSION
           CIBW_ENVIRONMENT: >-
             PSYCOPG_IMPL=binary
             PSYCOPG_TEST_DSN='host=172.17.0.1 user=postgres'
@@ -138,13 +128,16 @@ jobs:
       - name: Checkout repos
         uses: actions/checkout@v7
 
+      - name: Load the libpq version to check in the tests
+        run: grep '^LIBPQ_VERSION=' tools/ci/libpq.env >> "$GITHUB_ENV"
+
       - name: Restore libpq build from cache
         # Don't build the libpq here if missing: run build-and-cache-libpq.yml
         uses: actions/cache/restore@v6
         with:
           path: /tmp/libpq.build
           fail-on-cache-miss: true
-          key: libpq-macos-${{ env.LIBPQ_VERSION }}-${{ matrix.arch }}-${{ env.OPENSSL_VERSION }}${{ env.PQ_FLAGS }}
+          key: libpq-macos-${{ matrix.arch }}-${{ hashFiles('tools/ci/libpq.env') }}
 
       - name: Create the binary package source tree
         run: python3 ./tools/ci/copy_to_binary.py
