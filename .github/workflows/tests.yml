@@ -417,29 +417,24 @@ jobs:
         if: ${{ github.event_name == 'schedule' }}
         run: echo "NOT_MARKERS=$NOT_MARKERS refcount" >> $GITHUB_ENV
 
-      - name: Export GitHub Actions cache environment variables
-      # https://learn.microsoft.com/en-us/vcpkg/consume/binary-caching-github-actions-cache
-        uses: actions/github-script@v9
-        with:
-          script: |
-            const path = require('path')
-            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
-            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
-            core.addPath(path.join(process.env.VCPKG_INSTALLATION_ROOT, 'installed/x64-windows-release/lib'));
-            core.addPath(path.join(process.env.VCPKG_INSTALLATION_ROOT, 'installed/x64-windows-release/bin'));
+      - name: Use the libpq of the PostgreSQL installed on the runner
+        # Several programs on the runner have their own copy of the libpq in the
+        # PATH: give precedence to this one.
+        run: echo "$PGBIN" >> "$GITHUB_PATH"
 
-      - name: Install libpq from vcpkg and install pg_config.exe stub
-        run: .\tools\ci\wheel_win32_before_build.bat
-        shell: powershell
-        env:
-          # cache vcpkg
-          VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"
+      - name: Show the libpq found
+        run: |
+          which -a pg_config
+          pg_config --version
+          python -c "from ctypes.util import find_library as f; print(f('libpq.dll'))"
 
       - name: Build the C wheel
         if: ${{ matrix.impl == 'c' }}
         run: |
-          # If the wheel is not delocated, import fails with some dll not found
-          # (but it won't tell which one).
+          pip install delvewheel wheel
+
+          # Delocate the wheel to allow Python to find the libpq: the PATH is
+          # ignored when looking for the dlls needed by an extension module.
           pip wheel -v -w ./psycopg_c/dist/ ./psycopg_c/
           delvewheel repair --no-mangle "libiconv-2.dll;libwinpthread-1.dll" \
             -w ./wheelhouse/ psycopg_c/dist/psycopg*.whl
