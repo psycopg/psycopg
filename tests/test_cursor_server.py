@@ -476,6 +476,17 @@ def test_itersize(conn, commands):
             assert "fetch forward 2" in cmd.lower()
 
 
+@pytest.mark.crdb_skip("scroll cursor")
+def test_iter_scroll_absolute(conn):
+    with conn.cursor("foo", scrollable=True) as cur:
+        cur.execute("select generate_series(1, 3)")
+        assert list(cur) == [(1,), (2,), (3,)]
+        cur.scroll(0, "absolute")
+        assert next(cur) == (1,)
+        cur.scroll(2, "absolute")
+        assert list(cur) == [(3,)]
+
+
 def test_next(conn):
     with conn.cursor() as cur:
         cur.execute("select 1")
