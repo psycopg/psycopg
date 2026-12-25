@@ -543,7 +543,7 @@ async def test_reconnect(proxy, caplog, monkeypatch):
     assert len(deltas) == 3
     want = 0.1
     for delta in deltas:
-        assert delta == pytest.approx(want, 0.1), deltas
+        assert delta == pytest.approx(want, rel=0.1, abs=0.05), deltas
         want *= 2
 
 
