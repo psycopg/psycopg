@@ -10,8 +10,8 @@ on:
       - "sqlalchemy_pipeline"
       - "django_pipeline"
     paths-ignore:
-      - "docs/*"
-      - "tools/*"
+      - "docs/**"
+      - "tools/**"
     tags-ignore:
       - "**"
   workflow_dispatch:
