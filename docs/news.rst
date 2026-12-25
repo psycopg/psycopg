@@ -59,8 +59,8 @@ Psycopg 3.4.0 (unreleased)
 Psycopg 3.3.12 (unreleased)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- Fix connection left open on exit from the connection context if the final
-  commit or rollback fails or is cancelled (:ticket:`#1594`).
+- Make sure to close connections on context exit when the final commit or
+  rollback fails or is cancelled (:ticket:`#1594`).
 
 
 Current release

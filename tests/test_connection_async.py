@@ -323,6 +323,20 @@ async def test_context_commit_error_close(aconn):
     assert aconn.closed
 
 
+@pytest.mark.parametrize("what", ["commit", "rollback"])
+async def test_context_interrupt_close(aconn, monkeypatch, what):
+    async def interrupt():
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(aconn, what, interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        async with aconn:
+            if what == "rollback":
+                1 / 0
+
+    assert aconn.closed
+
+
 async def test_context_close(aconn):
     async with aconn:
         await aconn.execute("select 1")
