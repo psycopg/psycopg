@@ -1,6 +1,7 @@
 {
   "$comment": [
     "Versions of the libraries bundled in the Windows binary packages.",
+    "Use tools/update_deps.py to update them.",
     "The overrides must be available in the vcpkg installed in the GitHub runner",
     "image, and builtin-baseline must be a commit not newer than it.",
     "The hash of this file is the key of the cache where the CI stores the libpq",
