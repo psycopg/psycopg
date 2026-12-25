@@ -24,11 +24,9 @@ on:
 env:
   # Latest release: https://www.postgresql.org/ftp/source/
   LIBPQ_VERSION: "18.7"
-  # Note: On windows the latest version can be found at
+  # Note: the libpq and OpenSSL versions used on Windows are pinned separately,
+  # in tools/ci/vcpkg.json, and must be available in vcpkg.
   # https://vcpkg.io/en/package/libpq
-  # However the command line tool doesn't have a flag to specify to install
-  # a specific version, so whatever you get you keep it.
-  # https://github.com/microsoft/vcpkg/discussions/25622
 
   # Latest release: https://www.openssl.org/source/
   OPENSSL_VERSION: "3.5.10"
@@ -215,7 +213,7 @@ jobs:
         with:
           path: C:/vcpkg/installed/x64-windows-release
           fail-on-cache-miss: true
-          key: libpq-windows-${{ matrix.arch }}-${{ hashFiles('tools/ci/build_libpq.ps1') }}
+          key: libpq-windows-${{ matrix.arch }}-${{ hashFiles('tools/ci/vcpkg.json') }}
 
       - name: Add the libpq to the PATH
         uses: actions/github-script@v9
