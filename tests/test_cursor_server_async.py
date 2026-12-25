@@ -482,6 +482,17 @@ async def test_itersize(aconn, acommands):
             assert "fetch forward 2" in cmd.lower()
 
 
+@pytest.mark.crdb_skip("scroll cursor")
+async def test_iter_scroll_absolute(aconn):
+    async with aconn.cursor("foo", scrollable=True) as cur:
+        await cur.execute("select generate_series(1, 3)")
+        assert await alist(cur) == [(1,), (2,), (3,)]
+        await cur.scroll(0, "absolute")
+        assert await anext(cur) == (1,)
+        await cur.scroll(2, "absolute")
+        assert await alist(cur) == [(3,)]
+
+
 async def test_next(aconn):
     async with aconn.cursor() as cur:
         await cur.execute("select 1")
