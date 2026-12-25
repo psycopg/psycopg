@@ -354,6 +354,25 @@ async def test_context_active_rollback_no_clobber(aconn_cls, dsn, caplog):
     assert "in rollback" in rec.message
 
 
+async def test_context_cancelled_rollback_still_closes(aconn_cls, dsn, monkeypatch):
+    # A cancellation raised by the rollback in __aexit__ - what an AnyIO cancel
+    # scope does to the next await inside the scope - must not skip the close.
+    # https://github.com/psycopg/psycopg/issues/1594
+    import asyncio
+
+    conn = await aconn_cls.connect(dsn)
+    assert not conn.closed
+
+    async def cancelled_rollback() -> None:
+        raise asyncio.CancelledError()
+
+    monkeypatch.setattr(conn, "rollback", cancelled_rollback)
+    with pytest.raises(asyncio.CancelledError):
+        await conn.__aexit__(ZeroDivisionError, ZeroDivisionError(), None)
+
+    assert conn.closed
+
+
 @pytest.mark.slow
 async def test_weakref(aconn_cls, dsn, gc_collect):
     conn = await aconn_cls.connect(dsn)

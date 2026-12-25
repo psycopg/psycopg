@@ -212,19 +212,22 @@ class AsyncConnection(BaseConnection[Row]):
         if self.closed:
             return
 
-        if exc_type:
-            # try to rollback, but if there are problems (connection in a bad
-            # state) just warn without clobbering the exception bubbling up.
-            try:
-                await self.rollback()
-            except Exception as exc2:
-                logger.warning("error ignored in rollback on %s: %s", self, exc2)
-        else:
-            await self.commit()
-
-        # Close the connection only if it doesn't belong to a pool.
-        if not getattr(self, "_pool", None):
-            await self.close()
+        try:
+            if exc_type:
+                # try to rollback, but if there are problems (connection in a bad
+                # state) just warn without clobbering the exception bubbling up.
+                try:
+                    await self.rollback()
+                except Exception as exc2:
+                    logger.warning("error ignored in rollback on %s: %s", self, exc2)
+            else:
+                await self.commit()
+        finally:
+            # Close the connection only if it doesn't belong to a pool.
+            # In a finally so that a cancellation raised by the rollback (or the
+            # commit) doesn't skip the close and leave the connection open.
+            if not getattr(self, "_pool", None):
+                await self.close()
 
     @classmethod
     async def _get_connection_params(cls, conninfo: str, **kwargs: Any) -> ConnDict:

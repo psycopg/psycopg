@@ -38,6 +38,9 @@ Psycopg 3.4.0 (unreleased)
 
 .. rubric:: Other changes
 
+- Fix `AsyncConnection.__aexit__()` leaving the connection open if the
+  rollback is interrupted by a cancellation: the connection is now closed
+  even if the cleanup is cancelled (:ticket:`#1594`).
 - `Connection.close()` cancels a query running on the connection, for example
   in another thread, and waits for the connection to be released. Previously
   the query was left running on the server and the other thread might have
