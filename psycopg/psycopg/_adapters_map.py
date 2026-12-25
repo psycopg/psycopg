@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, cast
 from collections.abc import Callable
 
 from . import errors as e
-from . import pq
+from . import pq, types
 from .abc import Dumper, Loader
 from ._enums import PyFormat as PyFormat
 from ._compat import TypeVar
@@ -312,22 +312,18 @@ class AdaptersMap:
 
         Return the input class itself if there is no optimised version.
         """
-        try:
-            return self._optimised[cls]
-        except KeyError:
-            pass
+        if (cached := self._optimised.get(cls)) is not None:
+            return cached
 
-        # Check if the class comes from psycopg.types and there is a class
-        # with the same name in psycopg_c._psycopg.
-        from psycopg import types
+        # Only classes in psycopg.types can have an optimised version.
+        # Other adapters may be generated for a single context, e.g. for
+        # a bound JSON method, so don't keep them alive in the cache.
+        if not cls.__module__.startswith(types.__name__):
+            return cls
 
-        if cls.__module__.startswith(types.__name__):
-            if new := cast(type[RV], getattr(_psycopg, cls.__name__, None)):
-                self._optimised[cls] = new
-                return new
-
-        self._optimised[cls] = cls
-        return cls
+        new = cast(type[RV], getattr(_psycopg, cls.__name__, cls))
+        self._optimised[cls] = new
+        return new
 
 
 # Micro-optimization: copying these objects is faster than creating new dicts
