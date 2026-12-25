@@ -162,12 +162,13 @@ if [ "$ID" == "centos" ] || [ "$ID" == "rocky" ] || [ "$ID" == "almalinux" ]|| [
 
     # Build kerberos if needed. On Linux the system one may link to another
     # OpenSSL, which would be bundled too.
+    krb5_series="$(echo "${krb5_version}" | cut -d. -f1,2)"
     krb5_dir="krb5-${krb5_version}/src"
     krb5_destdir="$(pwd)/krb5-${krb5_version}-install"
     krb5_libdir=/usr/lib/psycopg-krb5
     if [ ! -d "${krb5_dir}" ]; then
         curl -fsSL --retry 5 --retry-delay 10 \
-            "https://kerberos.org/dist/krb5/${krb5_version%.*}/krb5-${krb5_version}.tar.gz" \
+            "https://kerberos.org/dist/krb5/${krb5_series}/krb5-${krb5_version}.tar.gz" \
             | tar xzf -
 
         pushd "${krb5_dir}"
