@@ -3,13 +3,18 @@
 How to make a Psycopg release
 =============================
 
-- Check if there is a new version of libpq_ or OpenSSL_; in that case
-  update ``LIBPQ_VERSION`` and/or ``OPENSSL_VERSION`` in
-  ``.github/workflows/packages-bin.yml``.
+- Run ``tools/update_deps.py`` to update libpq_, OpenSSL_, and the other
+  libraries bundled in the binary packages. Check the warnings: the script
+  doesn't move to a new release series unless asked to. If anything changed,
+  push the changes and wait for the `Build and cache libpq`__ workflow to
+  finish before building the packages. The versions are in
+  ``tools/ci/libpq.env`` and, for Windows, in ``tools/ci/vcpkg.json``.
 
     .. _libpq: https://www.postgresql.org/ftp/source/
 
     .. _OpenSSL: https://www.openssl.org/source/
+
+  .. __: https://github.com/psycopg/psycopg/actions/workflows/build-and-cache-libpq.yml
 
 - Check if there is a new `cibuildwheel release`__; if so, upgrade it in
   ``.github/workflows/packages-bin.yml``.

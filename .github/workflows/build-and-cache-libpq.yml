@@ -10,6 +10,10 @@ name: Build and cache libpq
 # This job builds the libpq and then caches the artifacts so that the
 # packages-bin.yml workflow will find the library in the cache.
 #
+# The versions of the libraries are in tools/ci/libpq.env and, for Windows, in
+# tools/ci/vcpkg.json. The cache keys contain a hash of these files: if
+# only the build scripts change the libraries are not built again.
+#
 # You can see the caches at https://github.com/psycopg/psycopg/actions/caches
 #
 # Or from the API:
@@ -27,7 +31,7 @@ name: Build and cache libpq
 #     -H "Accept: application/vnd.github+json" \
 #     -H "Authorization: Bearer $GITHUB_TOKEN" \
 #     -H "X-GitHub-Api-Version: 2022-11-28" \
-#     "https://api.github.com/repos/psycopg/psycopg/actions/caches?key=libpq-manylinux-ppc64le-17.2-3.4.0"
+#     "https://api.github.com/repos/psycopg/psycopg/actions/caches?key=libpq-manylinux-ppc64le-<hash>"
 #
 # ref: https://docs.github.com/en/rest/actions/cache?apiVersion=2022-11-28#delete-github-actions-caches-for-a-repository-using-a-cache-key
 
@@ -42,24 +46,10 @@ on:
       - "**"
     paths:
       - .github/workflows/build-and-cache-libpq.yml
-
-# TODO: move these env vars in an external env file in order to share them
-# across workflows.
-
-env:
-  # Latest release: https://www.postgresql.org/ftp/source/
-  LIBPQ_VERSION: "18.7"
-  # Note: On windows the latest version can be found at
-  # https://vcpkg.io/en/package/libpq
-  # However the command line tool doesn't have a flag to specify to install
-  # a specific version, so whatever you get you keep it.
-  # https://github.com/microsoft/vcpkg/discussions/25622
-
-  # Latest release: https://www.openssl.org/source/
-  OPENSSL_VERSION: "3.5.10"
-
-  # Suffix of the libpq cache keys: change it to rebuild the libpq.
-  PQ_FLAGS: ""
+      - tools/ci/build_libpq.sh
+      - tools/ci/libpq.env
+      - tools/ci/build_libpq.ps1
+      - tools/ci/vcpkg.json
 
 concurrency:
   # Cancel older requests of the same workflow in the same branch.
@@ -92,7 +82,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: /tmp/libpq.build
-          key: libpq-${{ matrix.platform }}-${{ matrix.arch }}-${{ env.LIBPQ_VERSION }}-${{ env.OPENSSL_VERSION }}${{ env.PQ_FLAGS }}
+          key: libpq-${{ matrix.platform }}-${{ matrix.arch }}-${{ hashFiles('tools/ci/libpq.env') }}
 
       - name: Build wheels
         uses: pypa/cibuildwheel@v4.2.0
@@ -110,7 +100,6 @@ jobs:
           CIBW_REPAIR_WHEEL_COMMAND: >-
             ./tools/ci/strip_wheel.sh {wheel}
             && auditwheel repair -w {dest_dir} {wheel}
-          CIBW_ENVIRONMENT_PASS_LINUX: LIBPQ_VERSION OPENSSL_VERSION
           CIBW_ENVIRONMENT: >-
             LIBPQ_BUILD_PREFIX=/host/tmp/libpq.build
             PATH="$LIBPQ_BUILD_PREFIX/bin:$PATH"
@@ -136,7 +125,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: /tmp/libpq.build
-          key: libpq-macos-${{ env.LIBPQ_VERSION }}-${{ matrix.arch }}-${{ env.OPENSSL_VERSION }}${{ env.PQ_FLAGS }}
+          key: libpq-macos-${{ matrix.arch }}-${{ hashFiles('tools/ci/libpq.env') }}
 
       - name: Build wheels
         uses: pypa/cibuildwheel@v4.2.0
@@ -151,5 +140,36 @@ jobs:
             PSYCOPG_IMPL=binary
             LIBPQ_BUILD_PREFIX=/tmp/libpq.build
             PATH="$LIBPQ_BUILD_PREFIX/bin:$PATH"
+
+  # }}}
+
+  windows:  # {{{
+    # Use the same runner of the packages-bin.yml workflow.
+    runs-on: windows-latest
+    if: github.event_name == 'workflow_dispatch' || github.repository == 'psycopg/psycopg'
+
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [win_amd64]
+
+    steps:
+      # there are some other libpq in PATH
+      - run: rm -rf c:/tools/php C:/Strawberry/c/bin
+        shell: bash
+
+      - uses: actions/checkout@v7
+
+      - name: Cache libpq build
+        # The path and the key must be the same in every workflow using them.
+        uses: actions/cache@v6
+        with:
+          path: C:/vcpkg/installed/x64-windows-release
+          key: libpq-windows-${{ matrix.arch }}-${{ hashFiles('tools/ci/vcpkg.json') }}
+
+      - name: Build libpq
+        run: ./tools/ci/build_libpq.ps1
+        shell: pwsh
+
 
   # }}}
