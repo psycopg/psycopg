@@ -5,14 +5,17 @@
 
 set -euo pipefail
 
+dir="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+
+# The versions of the libraries. Note: the hash of this file is the key of the
+# cache used by the CI. If you change how the libraries are built, add an entry
+# to the list in the file, in order to refresh the cache.
+source "${dir}/libpq.env"
+
 postgres_version="${LIBPQ_VERSION}"
 openssl_version="${OPENSSL_VERSION}"
-
-# Latest release: https://kerberos.org/dist/
-krb5_version="1.22.2"
-
-# Latest release: https://openldap.org/software/download/
-ldap_version="2.6.16"
+krb5_version="${KRB5_VERSION}"
+ldap_version="${OPENLDAP_VERSION}"
 
 export LIBPQ_BUILD_PREFIX=${LIBPQ_BUILD_PREFIX:-/tmp/libpq.build}
 
@@ -159,12 +162,13 @@ if [ "$ID" == "centos" ] || [ "$ID" == "rocky" ] || [ "$ID" == "almalinux" ]|| [
 
     # Build kerberos if needed. On Linux the system one may link to another
     # OpenSSL, which would be bundled too.
+    krb5_series="$(echo "${krb5_version}" | cut -d. -f1,2)"
     krb5_dir="krb5-${krb5_version}/src"
     krb5_destdir="$(pwd)/krb5-${krb5_version}-install"
     krb5_libdir=/usr/lib/psycopg-krb5
     if [ ! -d "${krb5_dir}" ]; then
         curl -fsSL --retry 5 --retry-delay 10 \
-            "https://kerberos.org/dist/krb5/${krb5_version%.*}/krb5-${krb5_version}.tar.gz" \
+            "https://kerberos.org/dist/krb5/${krb5_series}/krb5-${krb5_version}.tar.gz" \
             | tar xzf -
 
         pushd "${krb5_dir}"

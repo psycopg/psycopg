@@ -4,8 +4,9 @@ name: Build binary packages
 # missing: if they built it, every Python version would try to build and cache
 # the same libpq instance concurrently.
 #
-# Please run the `build-and-cache-libpq.yml` workflow when the libpq/openssl
-# version change in order to update the cache.
+# The `build-and-cache-libpq.yml` workflow updates the cache. The cache keys
+# depend on the files with the versions of the libraries: tools/ci/libpq.env
+# and, for Windows, tools/ci/vcpkg.json.
 
 on:
   push:
@@ -20,21 +21,6 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '28 7 * * sun'
-
-env:
-  # Latest release: https://www.postgresql.org/ftp/source/
-  LIBPQ_VERSION: "18.7"
-  # Note: On windows the latest version can be found at
-  # https://vcpkg.io/en/package/libpq
-  # However the command line tool doesn't have a flag to specify to install
-  # a specific version, so whatever you get you keep it.
-  # https://github.com/microsoft/vcpkg/discussions/25622
-
-  # Latest release: https://www.openssl.org/source/
-  OPENSSL_VERSION: "3.5.10"
-
-  # Suffix of the libpq cache keys: change it to rebuild the libpq.
-  PQ_FLAGS: ""
 
 concurrency:
   # Cancel older requests of the same workflow in the same branch.
@@ -64,13 +50,16 @@ jobs:
           # https://github.com/pypa/cibuildwheel/discussions/2256
           image: tonistiigi/binfmt:qemu-v8.1.5
 
+      - name: Load the libpq version to check in the tests
+        run: grep '^LIBPQ_VERSION=' tools/ci/libpq.env >> "$GITHUB_ENV"
+
       - name: Restore libpq build from cache
         # Don't build the libpq here if missing: run build-and-cache-libpq.yml
         uses: actions/cache/restore@v6
         with:
           path: /tmp/libpq.build
           fail-on-cache-miss: true
-          key: libpq-${{ matrix.platform }}-${{ matrix.arch }}-${{ env.LIBPQ_VERSION }}-${{ env.OPENSSL_VERSION }}${{ env.PQ_FLAGS }}
+          key: libpq-${{ matrix.platform }}-${{ matrix.arch }}-${{ hashFiles('tools/ci/libpq.env') }}
 
       - name: Create the binary package source tree
         run: python3 ./tools/ci/copy_to_binary.py
@@ -92,7 +81,6 @@ jobs:
             && auditwheel repair -w {dest_dir} {wheel}
           CIBW_TEST_REQUIRES: ./psycopg[test] ./psycopg_pool
           CIBW_TEST_COMMAND: pytest {project}/tests
-          CIBW_ENVIRONMENT_PASS_LINUX: LIBPQ_VERSION OPENSSL_VERSION
           CIBW_ENVIRONMENT: >-
             PSYCOPG_IMPL=binary
             PSYCOPG_TEST_DSN='host=172.17.0.1 user=postgres'
@@ -140,13 +128,16 @@ jobs:
       - name: Checkout repos
         uses: actions/checkout@v7
 
+      - name: Load the libpq version to check in the tests
+        run: grep '^LIBPQ_VERSION=' tools/ci/libpq.env >> "$GITHUB_ENV"
+
       - name: Restore libpq build from cache
         # Don't build the libpq here if missing: run build-and-cache-libpq.yml
         uses: actions/cache/restore@v6
         with:
           path: /tmp/libpq.build
           fail-on-cache-miss: true
-          key: libpq-macos-${{ env.LIBPQ_VERSION }}-${{ matrix.arch }}-${{ env.OPENSSL_VERSION }}${{ env.PQ_FLAGS }}
+          key: libpq-macos-${{ matrix.arch }}-${{ hashFiles('tools/ci/libpq.env') }}
 
       - name: Create the binary package source tree
         run: python3 ./tools/ci/copy_to_binary.py
@@ -182,8 +173,7 @@ jobs:
   # }}}
 
   windows:  # {{{
-    # TODO: move it back to windows-latest when the default runner switches.
-    runs-on: windows-2025
+    runs-on: windows-latest
     if: github.event_name == 'workflow_dispatch' || github.repository == 'psycopg/psycopg'
 
     strategy:
@@ -209,13 +199,19 @@ jobs:
           $PgSvc.Start()
         shell: powershell
 
-      - name: Export GitHub Actions cache environment variables
+      - name: Restore libpq build from cache
+        # Don't build the libpq here if missing: run build-and-cache-libpq.yml
+        uses: actions/cache/restore@v6
+        with:
+          path: C:/vcpkg/installed/x64-windows-release
+          fail-on-cache-miss: true
+          key: libpq-windows-${{ matrix.arch }}-${{ hashFiles('tools/ci/vcpkg.json') }}
+
+      - name: Add the libpq to the PATH
         uses: actions/github-script@v9
         with:
           script: |
             const path = require('path')
-            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
-            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
             core.addPath(path.join(process.env.VCPKG_INSTALLATION_ROOT, 'installed/x64-windows-release/lib'));
             core.addPath(path.join(process.env.VCPKG_INSTALLATION_ROOT, 'installed/x64-windows-release/bin'));
 
@@ -227,10 +223,9 @@ jobs:
         with:
           package-dir: psycopg_binary
         env:
-          VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite" # cache vcpkg
           CIBW_BUILD: ${{matrix.pyver}}-${{matrix.arch}}
           CIBW_ARCHS_WINDOWS: AMD64 x86
-          CIBW_BEFORE_BUILD_WINDOWS: '.\tools\ci\wheel_win32_before_build.bat'
+          CIBW_BEFORE_BUILD_WINDOWS: pwsh -File tools/ci/wheel_win32_before_build.ps1
           CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: >-
             delvewheel repair -w {dest_dir}
             --no-mangle "libiconv-2.dll;libwinpthread-1.dll" {wheel}
