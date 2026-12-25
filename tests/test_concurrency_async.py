@@ -7,6 +7,7 @@ import asyncio
 import threading
 import subprocess as sp
 from asyncio import create_task
+from secrets import token_hex
 from asyncio.queues import Queue
 
 import pytest
@@ -211,7 +212,9 @@ def test_ctrl_c(conn, dsn):
     # the pending tasks.
     conn.autocommit = True
 
-    APPNAME = "test_ctrl_c"
+    # Use a different name at every run: if the test fails it may leave the
+    # backend running, which would be found by a following attempt.
+    appname = f"test_ctrl_c_{token_hex(4)}"
     script = f"""\
 import sys
 import signal
@@ -225,7 +228,7 @@ if sys.platform == "win32":
 
 async def main():
     async with await psycopg.AsyncConnection.connect(
-        {dsn!r}, application_name={APPNAME!r}
+        {dsn!r}, application_name={appname!r}
     ) as conn:
         await conn.execute("select pg_sleep(5)")
 
@@ -261,17 +264,22 @@ asyncio.run(main(), **kwargs)
     t = threading.Thread(target=run_process)
     t.start()
 
-    for i in range(20):
+    # Wait for the query to be running, otherwise the cancel request might
+    # reach the server before the query and be ignored.
+    for i in range(50):
         cur = conn.execute(
-            "select pid from pg_stat_activity where application_name = %s", (APPNAME,)
+            """
+            select pid from pg_stat_activity
+            where application_name = %s and state = 'active'
+            """,
+            (appname,),
         )
-
         if rec := cur.fetchone():
             pid = rec[0]
             break
         time.sleep(0.1)
     else:
-        assert False, "process didn't start?"
+        assert False, "query didn't start?"
 
     t0 = time.time()
     assert proc
