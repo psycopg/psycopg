@@ -10,7 +10,7 @@ on:
       - "**"
     paths-ignore:
       - README.rst
-      - "docs/*"
+      - "docs/**"
   pull_request:
   schedule:
     - cron: '48 6 * * *'
