@@ -142,7 +142,8 @@ jobs:
           echo "CFLAGS=-fsanitize=undefined -Werror=strict-aliasing -Werror=odr -Werror=lto-type-mismatch" \
             >> $GITHUB_ENV
           echo "UBSAN_OPTIONS=halt_on_error=1" >> $GITHUB_ENV
-          echo "PYTEST_ADDOPTS=-v" >> $GITHUB_ENV
+          # With fd capture, a UBSan report is lost if the process aborts.
+          echo "PYTEST_ADDOPTS=-v --capture=sys" >> $GITHUB_ENV
 
       - name: Install Python packages
         run: pip install $DEPS
