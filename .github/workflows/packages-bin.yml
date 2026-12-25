@@ -173,8 +173,7 @@ jobs:
   # }}}
 
   windows:  # {{{
-    # TODO: move it back to windows-latest when the default runner switches.
-    runs-on: windows-2025
+    runs-on: windows-latest
     if: github.event_name == 'workflow_dispatch' || github.repository == 'psycopg/psycopg'
 
     strategy:
