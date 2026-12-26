@@ -202,6 +202,22 @@ def test_configure(dsn):
             assert res.fetchone()[0] == "on"
 
 
+def test_configure_error_closes_connection(dsn):
+    created = []
+
+    def configure(conn):
+        created.append(conn)
+        raise RuntimeError("configure failed")
+
+    p = pool.ConnectionPool(dsn, open=False, configure=configure)
+    with pytest.raises(RuntimeError, match="configure failed"):
+        p._connect()
+
+    assert len(created) == 1
+    assert created[0].closed
+    assert created[0]._pool is None
+
+
 def test_reset(dsn):
     resets = 0
 

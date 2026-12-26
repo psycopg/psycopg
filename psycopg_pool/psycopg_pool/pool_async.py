@@ -739,13 +739,17 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
         conn._pool = self
 
         if self._configure:
-            await self._configure(conn)
-            if (status := conn.pgconn.transaction_status) != TransactionStatus.IDLE:
-                sname = TransactionStatus(status).name
-                raise e.ProgrammingError(
-                    f"connection left in status {sname} by configure function"
-                    f" {self._configure}: discarded"
-                )
+            try:
+                await self._configure(conn)
+                if (status := conn.pgconn.transaction_status) != TransactionStatus.IDLE:
+                    sname = TransactionStatus(status).name
+                    raise e.ProgrammingError(
+                        f"connection left in status {sname} by configure function"
+                        f" {self._configure}: discarded"
+                    )
+            except CLIENT_EXCEPTIONS:
+                await self._close_connection(conn)
+                raise
 
         # Set an expiry date, with some randomness to avoid mass reconnection
         self._set_connection_expiry_date(conn)

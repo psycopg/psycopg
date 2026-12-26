@@ -654,12 +654,16 @@ class ConnectionPool(Generic[CT], BasePool):
         conn._pool = self
 
         if self._configure:
-            self._configure(conn)
-            if (status := conn.pgconn.transaction_status) != TransactionStatus.IDLE:
-                sname = TransactionStatus(status).name
-                raise e.ProgrammingError(
-                    f"connection left in status {sname} by configure function {self._configure}: discarded"
-                )
+            try:
+                self._configure(conn)
+                if (status := conn.pgconn.transaction_status) != TransactionStatus.IDLE:
+                    sname = TransactionStatus(status).name
+                    raise e.ProgrammingError(
+                        f"connection left in status {sname} by configure function {self._configure}: discarded"
+                    )
+            except CLIENT_EXCEPTIONS:
+                self._close_connection(conn)
+                raise
 
         # Set an expiry date, with some randomness to avoid mass reconnection
         self._set_connection_expiry_date(conn)

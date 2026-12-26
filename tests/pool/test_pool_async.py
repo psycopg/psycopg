@@ -202,6 +202,41 @@ async def test_configure(dsn):
             assert (await res.fetchone())[0] == "on"
 
 
+async def test_configure_error_closes_connection(dsn):
+    created = []
+
+    async def configure(conn):
+        created.append(conn)
+        raise RuntimeError("configure failed")
+
+    p = pool.AsyncConnectionPool(dsn, open=False, configure=configure)
+    with pytest.raises(RuntimeError, match="configure failed"):
+        await p._connect()
+
+    assert len(created) == 1
+    assert created[0].closed
+    assert created[0]._pool is None
+
+
+@skip_sync
+async def test_configure_cancelled_closes_connection(dsn):
+    from asyncio import CancelledError
+
+    created = []
+
+    async def configure(conn):
+        created.append(conn)
+        raise CancelledError()
+
+    p = pool.AsyncConnectionPool(dsn, open=False, configure=configure)
+    with pytest.raises(CancelledError):
+        await p._connect()
+
+    assert len(created) == 1
+    assert created[0].closed
+    assert created[0]._pool is None
+
+
 async def test_reset(dsn):
     resets = 0
 
