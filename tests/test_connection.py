@@ -316,6 +316,33 @@ def test_context_rollback(conn_cls, conn, dsn):
             assert cur.fetchall() == []
 
 
+@pytest.mark.crdb_skip("deferrable")
+def test_context_commit_error_close(conn):
+    conn.execute(
+        "create temp table deferred (id int unique deferrable initially deferred)"
+    )
+    with pytest.raises(e.UniqueViolation):
+        with conn:
+            conn.execute("insert into deferred values (1), (1)")
+
+    assert conn.closed
+
+
+@pytest.mark.parametrize("what", ["commit", "rollback"])
+def test_context_interrupt_close(conn, monkeypatch, what):
+
+    def interrupt():
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(conn, what, interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        with conn:
+            if what == "rollback":
+                1 / 0
+
+    assert conn.closed
+
+
 def test_context_close(conn):
     with conn:
         conn.execute("select 1")

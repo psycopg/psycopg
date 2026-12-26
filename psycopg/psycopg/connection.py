@@ -191,19 +191,20 @@ class Connection(BaseConnection[Row]):
         if self.closed:
             return
 
-        if exc_type:
-            # try to rollback, but if there are problems (connection in a bad
-            # state) just warn without clobbering the exception bubbling up.
-            try:
-                self.rollback()
-            except Exception as exc2:
-                logger.warning("error ignored in rollback on %s: %s", self, exc2)
-        else:
-            self.commit()
-
-        # Close the connection only if it doesn't belong to a pool.
-        if not getattr(self, "_pool", None):
-            self.close()
+        try:
+            if exc_type:
+                # try to rollback, but if there are problems (connection in a bad
+                # state) just warn without clobbering the exception bubbling up.
+                try:
+                    self.rollback()
+                except Exception as exc2:
+                    logger.warning("error ignored in rollback on %s: %s", self, exc2)
+            else:
+                self.commit()
+        finally:
+            # Close the connection only if it doesn't belong to a pool.
+            if not getattr(self, "_pool", None):
+                self.close()
 
     @classmethod
     def _get_connection_params(cls, conninfo: str, **kwargs: Any) -> ConnDict:
