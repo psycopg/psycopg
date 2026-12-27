@@ -1,5 +1,9 @@
 """
 Counters for the pool usage stats.
+
+These objects are internal, but monitoring tools might replace the `_stats`
+attribute of a pool with an object with the same methods: keep the interface
+stable.
 """
 
 # Copyright (C) 2026 The Psycopg Team
@@ -21,6 +25,14 @@ class BaseStats:
     def incr(self, key: str, amount: int = 1) -> None:
         """Increment the counter `key` by `amount`."""
         self._counter[key] += amount
+
+    def add_time(self, key: str, seconds: float) -> None:
+        """Add the duration of an event to the counter `key`, in milliseconds.
+
+        Called once per event, so that an implementation can know the duration of
+        each of them, not only the total.
+        """
+        self.incr(key, int(1000.0 * seconds))
 
     def get(self) -> dict[str, int]:
         """Return a copy of the current counters."""

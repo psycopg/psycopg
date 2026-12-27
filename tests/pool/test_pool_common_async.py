@@ -686,6 +686,41 @@ async def test_stats_usage(pool_cls, dsn):
         assert p.get_stats()["requests_num"] == 1
 
 
+@pytest.mark.timing
+async def test_stats_replace(pool_cls, dsn):
+    # Not a public interface, but monitoring tools might rely on it.
+    class MyStats:
+        def __init__(self, stats):
+            self._stats = stats
+            self.times = []
+
+        def __getattr__(self, name):
+            return getattr(self._stats, name)
+
+        def add_time(self, key, seconds):
+            self._stats.add_time(key, seconds)
+            self.times.append((key, seconds))
+
+    async with pool_cls(dsn, min_size=min_size(pool_cls, 1), max_size=1) as p:
+        await p.wait()
+        p._stats = stats = MyStats(p._stats)
+
+        async def worker():
+            async with p.connection() as conn:
+                await conn.execute("select pg_sleep(0.1)")
+
+        await gather(*[spawn(worker) for _ in range(2)])
+        assert p.get_stats()["requests_num"] == 2
+
+    waits = sorted(t for k, t in stats.times if k == "requests_wait_ms")
+    assert len(waits) == 2
+    assert waits[0] == 0.0
+    assert 0.05 < waits[1] < 0.5, waits
+    usage = [t for k, t in stats.times if k == "usage_ms"]
+    assert len(usage) == 2
+    assert all(0.08 <= t < 0.5 for t in usage), usage
+
+
 async def test_debug_deadlock(pool_cls, dsn):
     # https://github.com/psycopg/psycopg/issues/230
     logger = logging.getLogger("psycopg")

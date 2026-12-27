@@ -226,7 +226,7 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
         finally:
             await self.putconn(conn)
             t1 = monotonic()
-            self._stats.incr(self._USAGE_MS, int(1000.0 * (t1 - t0)))
+            self._stats.add_time(self._USAGE_MS, t1 - t0)
 
     async def getconn(self, timeout: float | None = None) -> ACT:
         """Obtain a connection from the pool.
@@ -324,7 +324,9 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
                 raise
             finally:
                 t1 = monotonic()
-                self._stats.incr(self._REQUESTS_WAIT_MS, int(1000.0 * (t1 - t0)))
+                self._stats.add_time(self._REQUESTS_WAIT_MS, t1 - t0)
+        else:
+            self._stats.add_time(self._REQUESTS_WAIT_MS, 0.0)
 
         # Tell the connection it belongs to a pool to avoid closing on __exit__
         # Note that this property shouldn't be set while the connection is in
@@ -409,7 +411,7 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
             raise
         else:
             t1 = monotonic()
-            self._stats.incr(self._CONNECTIONS_MS, int(1000.0 * (t1 - t0)))
+            self._stats.add_time(self._CONNECTIONS_MS, t1 - t0)
 
         try:
             await self._do_configure(conn)
@@ -767,7 +769,7 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
             raise
         else:
             t1 = monotonic()
-            self._stats.incr(self._CONNECTIONS_MS, int(1000.0 * (t1 - t0)))
+            self._stats.add_time(self._CONNECTIONS_MS, t1 - t0)
 
         conn._pool = self
 
