@@ -105,3 +105,17 @@ async def test_leak(aconn_cls, dsn, faker, fmt, fmt_out, fetch, row_factory, gc)
         n.append(gc.count())
 
     assert n[0] == n[1] == n[2], f"objects leaked: {n[1] - n[0]}, {n[2] - n[1]}"
+
+
+async def test_stream_use_from_same_task(aconn):
+    # The connection lock is held by the stream generator, so an operation on
+    # the same connection from the same thread would hang on it. It must raise
+    # instead, as the docs say for a connection busy with another command.
+    gen = aconn.cursor().stream("select generate_series(1, 3)")
+    assert await anext(gen) == (1,)
+
+    with pytest.raises(e.ProgrammingError, match="another command is already"):
+        await aconn.execute("select 2")
+
+    await gen.aclose()
+    assert await (await aconn.execute("select 2")).fetchone() == (2,)

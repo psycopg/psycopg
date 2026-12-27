@@ -28,7 +28,7 @@ from .adapt import AdaptersMap
 from ._enums import IsolationLevel
 from .cursor import Cursor
 from ._compat import Template
-from ._acompat import Lock
+from ._acompat import ConnLock
 from .conninfo import conninfo_attempts, conninfo_to_dict, make_conninfo
 from .conninfo import timeout_from_conninfo
 from ._pipeline import Pipeline
@@ -79,7 +79,7 @@ class Connection(BaseConnection[Row]):
     ):
         super().__init__(pgconn)
         self.row_factory = row_factory
-        self.lock = Lock()
+        self.lock = ConnLock()
         self.cursor_factory = Cursor
         self.server_cursor_factory = ServerCursor
 

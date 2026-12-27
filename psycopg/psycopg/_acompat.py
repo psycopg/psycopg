@@ -23,6 +23,81 @@ AWorker: TypeAlias = asyncio.Task[None]
 Lock = threading.Lock
 ALock = asyncio.Lock
 
+
+def _reentrant_error() -> Exception:
+    """The error raised on re-entering the connection lock from its owner."""
+    # Imported here to avoid a circular import at module load time.
+    from .errors import ProgrammingError
+
+    return ProgrammingError("another command is already in progress")
+
+
+class ConnLock:
+    """The connection lock, refusing to be entered twice by the same thread.
+
+    The lock is held while a generator handed to the caller is alive, such as
+    `Cursor.stream()`, `Cursor.copy()` and `Connection.notifies()`. Entering
+    it again from the same thread would wait on a lock it already owns, so
+    raise the error the connection documentation promises instead.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._owner: int | None = None
+
+    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+        if timeout is not None and timeout >= 0:
+            acquired = self._lock.acquire(blocking, timeout)
+        else:
+            acquired = self._lock.acquire(blocking)
+        if acquired:
+            self._owner = threading.get_ident()
+        return acquired
+
+    def release(self) -> None:
+        self._owner = None
+        self._lock.release()
+
+    def locked(self) -> bool:
+        return self._lock.locked()
+
+    def __enter__(self) -> bool:
+        if self._owner == threading.get_ident():
+            raise _reentrant_error()
+        return self.acquire()
+
+    def __exit__(self, *args: Any) -> None:
+        self.release()
+
+
+class AConnLock:
+    """The async connection lock, refusing to be entered twice by the same task."""
+
+    def __init__(self) -> None:
+        self._lock = asyncio.Lock()
+        self._owner: asyncio.Task[None] | None = None
+
+    async def acquire(self) -> bool:
+        await self._lock.acquire()
+        self._owner = asyncio.current_task()
+        return True
+
+    def release(self) -> None:
+        self._owner = None
+        self._lock.release()
+
+    def locked(self) -> bool:
+        return self._lock.locked()
+
+    async def __aenter__(self) -> bool:
+        if self._owner is not None and self._owner is asyncio.current_task():
+            raise _reentrant_error()
+        return await self.acquire()
+
+    async def __aexit__(self, *args: Any) -> None:
+        self.release()
+
+
 T = TypeVar("T")
 
 
