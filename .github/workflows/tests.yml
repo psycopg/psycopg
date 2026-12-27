@@ -299,17 +299,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # The macOS runners are scarce: test the C implementation on the
+        # oldest and newest Python, the Python implementation only once.
         include:
-          - {impl: python, python: "3.11"}
-          - {impl: python, python: "3.12"}
-          - {impl: python, python: "3.13"}
-          - {impl: python, python: "3.14"}
-          - {impl: python, python: "3.15"}
           - {impl: c, python: "3.11"}
-          - {impl: c, python: "3.12"}
-          - {impl: c, python: "3.13"}
-          - {impl: c, python: "3.14"}
           - {impl: c, python: "3.15"}
+          - {impl: python, python: "3.14"}
 
     env:
       PSYCOPG_IMPL: ${{ matrix.impl }}
