@@ -122,8 +122,8 @@ def test_stream_use_from_same_thread(conn):
 
 def test_stream_other_thread_waits(conn):
     # Another thread must keep waiting for the connection, not get the error.
-    import threading
     import time
+    import threading
 
     gen = conn.cursor().stream("select generate_series(1, 3)")
     assert next(gen) == (1,)
