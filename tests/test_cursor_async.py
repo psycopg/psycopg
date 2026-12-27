@@ -9,6 +9,8 @@ from psycopg import errors as e
 from psycopg import pq, rows
 from psycopg.adapt import PyFormat
 
+from .acompat import AEvent, asleep, gather, spawn
+
 
 async def test_default_cursor(aconn):
     cur = aconn.cursor()
@@ -105,6 +107,28 @@ async def test_leak(aconn_cls, dsn, faker, fmt, fmt_out, fetch, row_factory, gc)
         n.append(gc.count())
 
     assert n[0] == n[1] == n[2], f"objects leaked: {n[1] - n[0]}, {n[2] - n[1]}"
+
+
+async def test_stream_other_task_waits(aconn):
+    # Another task must keep waiting for the connection, not get the error.
+    gen = aconn.cursor().stream("select generate_series(1, 3)")
+    assert await anext(gen) == (1,)
+
+    result = []
+    started = AEvent()
+
+    async def other() -> None:
+        started.set()
+        result.append(await (await aconn.execute("select 42")).fetchone())
+
+    t = spawn(other)
+    await started.wait()
+    await asleep(0.2)
+    assert not result, "the other task should still be waiting"
+
+    await gen.aclose()
+    await gather(t, timeout=5)
+    assert result == [(42,)]
 
 
 async def test_stream_use_from_same_task(aconn):

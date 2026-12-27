@@ -339,6 +339,7 @@ class RenameAsyncToSync(ast.NodeTransformer):  # type: ignore
     names_map = {
         "ACT": "CT",
         "ACondition": "Condition",
+        "AConnLock": "ConnLock",
         "AEvent": "Event",
         "ALock": "Lock",
         "AQueue": "Queue",

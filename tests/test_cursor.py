@@ -12,6 +12,8 @@ from psycopg import errors as e
 from psycopg import pq, rows
 from psycopg.adapt import PyFormat
 
+from .acompat import Event, gather, sleep, spawn
+
 
 def test_default_cursor(conn):
     cur = conn.cursor()
@@ -106,7 +108,29 @@ def test_leak(conn_cls, dsn, faker, fmt, fmt_out, fetch, row_factory, gc):
     assert n[0] == n[1] == n[2], f"objects leaked: {n[1] - n[0]}, {n[2] - n[1]}"
 
 
-def test_stream_use_from_same_thread(conn):
+def test_stream_other_task_waits(conn):
+    # Another task must keep waiting for the connection, not get the error.
+    gen = conn.cursor().stream("select generate_series(1, 3)")
+    assert next(gen) == (1,)
+
+    result = []
+    started = Event()
+
+    def other() -> None:
+        started.set()
+        result.append(conn.execute("select 42").fetchone())
+
+    t = spawn(other)
+    started.wait()
+    sleep(0.2)
+    assert not result, "the other task should still be waiting"
+
+    gen.close()
+    gather(t, timeout=5)
+    assert result == [(42,)]
+
+
+def test_stream_use_from_same_task(conn):
     # The connection lock is held by the stream generator, so an operation on
     # the same connection from the same thread would hang on it. It must raise
     # instead, as the docs say for a connection busy with another command.
@@ -118,30 +142,3 @@ def test_stream_use_from_same_thread(conn):
 
     gen.close()
     assert conn.execute("select 2").fetchone() == (2,)
-
-
-def test_stream_other_thread_waits(conn):
-    # Another thread must keep waiting for the connection, not get the error.
-    import time
-    import threading
-
-    gen = conn.cursor().stream("select generate_series(1, 3)")
-    assert next(gen) == (1,)
-
-    result = []
-    started = threading.Event()
-
-    def other() -> None:
-        started.set()
-        result.append(conn.execute("select 42").fetchone())
-
-    t = threading.Thread(target=other)
-    t.start()
-    started.wait(5)
-    time.sleep(0.2)
-    assert not result, "the other thread should still be waiting"
-
-    gen.close()
-    t.join(5)
-    assert not t.is_alive()
-    assert result == [(42,)]
