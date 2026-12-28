@@ -56,6 +56,13 @@ Psycopg 3.4.0 (unreleased)
 - Drop support for Python 3.10 (:ticket:`#1546`).
 
 
+Psycopg 3.3.12 (unreleased)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- Fix iteration on a server-side cursor after `~ServerCursor.scroll()` in
+  "absolute" mode. Regression introduced in 3.3.0 (:ticket:`#1600`).
+
+
 Current release
 ---------------
 

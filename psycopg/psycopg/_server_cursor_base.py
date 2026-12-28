@@ -192,6 +192,10 @@ class ServerCursorMixin(BaseCursor[ConnectionType, Row]):
         )
         yield from self._conn._exec_command(query)
 
+        if mode == "absolute":
+            # The new position doesn't depend on the page fetched by the iteration
+            self._iter_rows = None
+
     def _make_declare_statement(self, query: Query) -> Query:
         parts = [sql.SQL("DECLARE"), sql.Identifier(self._name)]
         if self._scrollable is not None:
