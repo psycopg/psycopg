@@ -357,17 +357,22 @@ class ConnectionPool(Generic[CT], BasePool):
         it. The pool's `!conninfo`, `!kwargs`, `!connection_class`, and
         `!configure` callback are applied as for any pool-managed connection.
 
-        The connection still contributes to the `!connections_num` and
-        `!connections_errors` stats counters.
+        The connection still contributes to the `!connections_num`,
+        `!connections_ms`, and `!connections_errors` stats counters.
         """
         self._stats.incr(self._CONNECTIONS_NUM)
         conninfo = self._resolve_conninfo()
         kwargs = self._resolve_kwargs()
+        t0 = monotonic()
         try:
             conn = self.connection_class.connect(conninfo, **kwargs)
         except CLIENT_EXCEPTIONS:
             self._stats.incr(self._CONNECTIONS_ERRORS)
             raise
+        else:
+            t1 = monotonic()
+            self._stats.incr(self._CONNECTIONS_MS, int(1000.0 * (t1 - t0)))
+
         try:
             self._do_configure(conn)
         except BaseException:
