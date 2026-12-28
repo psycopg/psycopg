@@ -347,7 +347,7 @@ class ConnectionPool(Generic[CT], BasePool):
 
         self._putconn(conn, from_getconn=False)
 
-    def dedicated_connection(self) -> CT:
+    def unmanaged_connection(self) -> CT:
         """Return a new connection configured like the pool's connections,
         but not managed by the pool.
 

@@ -13,7 +13,7 @@ Future releases
 psycopg_pool 3.4.0 (unreleased)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- Add `~ConnectionPool.dedicated_connection()` method to obtain a connection
+- Add `~ConnectionPool.unmanaged_connection()` method to obtain a connection
   configured like the pool's but not managed by it (:ticket:`#1244`).
 
 

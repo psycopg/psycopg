@@ -263,7 +263,7 @@ The `!ConnectionPool` class
 
    .. automethod:: getconn
    .. automethod:: putconn
-   .. automethod:: dedicated_connection
+   .. automethod:: unmanaged_connection
 
       .. versionadded:: 3.4.0
 
@@ -393,7 +393,7 @@ Only the functions and parameters with a different signature from
 
    .. automethod:: getconn
    .. automethod:: putconn
-   .. automethod:: dedicated_connection
+   .. automethod:: unmanaged_connection
 
       .. versionadded:: 3.4.0
 

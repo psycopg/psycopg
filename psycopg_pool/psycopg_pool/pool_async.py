@@ -385,7 +385,7 @@ class AsyncConnectionPool(Generic[ACT], BasePool):
 
         await self._putconn(conn, from_getconn=False)
 
-    async def dedicated_connection(self) -> ACT:
+    async def unmanaged_connection(self) -> ACT:
         """Return a new connection configured like the pool's connections,
         but not managed by the pool.
 
