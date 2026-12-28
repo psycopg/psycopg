@@ -487,6 +487,15 @@ class Placeholder(Composable):
 
         return f"{self.__class__.__name__}({', '.join(parts)})"
 
+    def __eq__(self, other: Any) -> bool:
+        # The format is part of the rendered placeholder (%s vs %b vs %t),
+        # so placeholders differing only by format are not equal.
+        return (
+            type(self) is type(other)
+            and self._obj == other._obj
+            and self._format is other._format
+        )
+
     def as_string(self, context: AdaptContext | None = None) -> str:
         code = self._format.value
         return f"%({self._obj}){code}" if self._obj else f"%{code}"
