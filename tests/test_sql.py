@@ -246,6 +246,10 @@ class TestIdentifier:
             sql.Identifier(10)  # type: ignore[arg-type]
         with pytest.raises(TypeError):
             sql.Identifier(dt.date(2016, 12, 31))  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="cannot be empty"):
+            sql.Identifier("")
+        with pytest.raises(ValueError, match="cannot be empty"):
+            sql.Identifier("foo", "")
 
     def test_repr(self):
         obj = sql.Identifier("fo'o")

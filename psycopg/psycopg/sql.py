@@ -387,6 +387,8 @@ class Identifier(Composable):
                 raise TypeError(
                     f"SQL identifier parts must be strings, got {s!r} instead"
                 )
+            if not s:
+                raise ValueError("SQL identifier parts cannot be empty")
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}({', '.join(map(repr, self._obj))})"
