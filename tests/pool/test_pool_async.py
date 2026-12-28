@@ -240,16 +240,12 @@ async def test_unmanaged_connection_configure(dsn):
 
 async def test_unmanaged_connection_configure_badstate(dsn):
     async def configure(conn):
-        await conn.execute("begin")
+        await conn.execute("select 1")
 
     async with pool.AsyncConnectionPool(
         dsn, min_size=0, max_size=1, configure=configure
     ) as p:
-        # PostgreSQL raises ProgrammingError from the transaction-status check;
-        # CockroachDB rejects the leftover transaction with ActiveSqlTransaction.
-        with pytest.raises(
-            (psycopg.ProgrammingError, psycopg.errors.ActiveSqlTransaction)
-        ):
+        with pytest.raises(psycopg.ProgrammingError, match="INTRANS"):
             await p.unmanaged_connection()
 
 
