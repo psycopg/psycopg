@@ -461,8 +461,9 @@ class Placeholder(Composable):
 
     """
 
+    _obj: tuple[str, PyFormat]
+
     def __init__(self, name: str = "", format: str | PyFormat = PyFormat.AUTO):
-        super().__init__(name)
         if not isinstance(name, str):
             raise TypeError(f"expected string as name, got {name!r}")
 
@@ -476,29 +477,28 @@ class Placeholder(Composable):
                 f"expected PyFormat as format, got {type(format).__name__!r}"
             )
 
-        self._format: PyFormat = format
+        super().__init__((name, format))
+
+    @property
+    def _name(self) -> str:
+        return self._obj[0]
+
+    @property
+    def _format(self) -> PyFormat:
+        return self._obj[1]
 
     def __repr__(self) -> str:
         parts = []
-        if self._obj:
-            parts.append(repr(self._obj))
+        if self._name:
+            parts.append(repr(self._name))
         if self._format is not PyFormat.AUTO:
             parts.append(f"format={self._format.name}")
 
         return f"{self.__class__.__name__}({', '.join(parts)})"
 
-    def __eq__(self, other: Any) -> bool:
-        # The format is part of the rendered placeholder (%s vs %b vs %t),
-        # so placeholders differing only by format are not equal.
-        return (
-            type(self) is type(other)
-            and self._obj == other._obj
-            and self._format is other._format
-        )
-
     def as_string(self, context: AdaptContext | None = None) -> str:
         code = self._format.value
-        return f"%({self._obj}){code}" if self._obj else f"%{code}"
+        return f"%({self._name}){code}" if self._name else f"%{code}"
 
     def as_bytes(self, context: AdaptContext | None = None) -> bytes:
         conn = context.connection if context else None
