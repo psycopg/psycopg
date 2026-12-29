@@ -114,7 +114,8 @@ class BasePipeline:
             self._enqueue_sync()
             yield from self._communicate_gen()
         finally:
-            yield from self._fetch_gen(flush=True)
+            # The Sync already flushes the results: don't request a Flush too.
+            yield from self._fetch_gen(flush=False)
 
     def _communicate_gen(self) -> PQGen[None]:
         """Communicate with the pipeline to send commands and possibly fetch
