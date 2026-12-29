@@ -66,6 +66,10 @@ Psycopg 3.3.12 (unreleased)
 - Don't send an unneeded Flush message at the end of a :ref:`pipeline
   <pipeline-mode>` and of `~Cursor.executemany()`. After it, RDS Proxy didn't
   release the connection until the next query (:ticket:`#1105`).
+- Fix dumping range and multirange types registered with
+  `~types.range.register_range()` or `~types.multirange.register_multirange()`
+  where the type is known by oid, such as in `Copy.set_types()`. Previously
+  it failed with "cannot find a dumper".
 
 
 Current release

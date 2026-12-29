@@ -428,6 +428,28 @@ def test_dump_quoting(conn, testrange):
         assert cur.fetchone()[0] is True
 
 
+@pytest.mark.parametrize(
+    "name, r",
+    [
+        ("testrange", Range("a", "z", "[]")),
+        ("testschema.testrange", Range(-1.5, 2.25, "(]")),
+    ],
+)
+@pytest.mark.parametrize("format", pq.Format)
+def test_copy_in_custom_set_type(conn, testrange, name, r, format):
+    info = RangeInfo.fetch(conn, name)
+    register_range(info, conn)
+    cur = conn.cursor()
+    cur.execute(f"create table copyrange (id serial primary key, r {name})")
+
+    with cur.copy(f"copy copyrange (r) from stdin (format {format.name})") as copy:
+        copy.set_types([name])
+        copy.write_row([r])
+
+    rec = cur.execute("select r from copyrange order by id").fetchone()
+    assert rec[0] == r
+
+
 @pytest.mark.parametrize("fmt_out", pq.Format)
 def test_load_custom_empty(conn, testrange, fmt_out):
     info = RangeInfo.fetch(conn, "testrange")

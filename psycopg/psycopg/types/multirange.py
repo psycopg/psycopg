@@ -413,6 +413,15 @@ def register_multirange(
     loader = _make_binary_loader(info.name, info.subtype_oid)
     adapters.register_loader(info.oid, loader)
 
+    # generate and register customized dumpers, used when the type to dump to
+    # is known by oid (e.g. in COPY after set_types(), or in composite fields)
+    dumper: type[BaseMultirangeDumper]
+    dumper = _make_dumper(info.name, info.oid, info.subtype_oid)
+    adapters.register_dumper(None, dumper)
+
+    dumper = _make_binary_dumper(info.name, info.oid, info.subtype_oid)
+    adapters.register_dumper(None, dumper)
+
 
 # Cache all dynamically-generated types to avoid leaks in case the types
 # cannot be GC'd.
@@ -427,6 +436,26 @@ def _make_loader(name: str, oid: int) -> type[MultirangeLoader[Any]]:
 def _make_binary_loader(name: str, oid: int) -> type[MultirangeBinaryLoader[Any]]:
     return type(
         f"{name.title()}BinaryLoader", (MultirangeBinaryLoader,), {"subtype_oid": oid}
+    )
+
+
+@cache
+def _make_dumper(name: str, oid: int, subtype_oid: int) -> type[MultirangeDumper]:
+    return type(
+        f"{name.title()}Dumper",
+        (MultirangeDumper,),
+        {"oid": oid, "subtype_oid": subtype_oid},
+    )
+
+
+@cache
+def _make_binary_dumper(
+    name: str, oid: int, subtype_oid: int
+) -> type[MultirangeBinaryDumper]:
+    return type(
+        f"{name.title()}BinaryDumper",
+        (MultirangeBinaryDumper,),
+        {"oid": oid, "subtype_oid": subtype_oid},
     )
 
 

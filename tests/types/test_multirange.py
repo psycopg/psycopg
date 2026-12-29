@@ -481,6 +481,28 @@ def test_dump_custom_none(conn, testmr, fmt_in):
     assert cur.fetchone()[0] is True
 
 
+@pytest.mark.parametrize(
+    "name, mr",
+    [
+        ("testmultirange", Multirange([Range("a", "c"), Range("x", "z", "[]")])),
+        ("testschema.testmultirange", Multirange([Range(-1.5, 2.25, "(]")])),
+    ],
+)
+@pytest.mark.parametrize("format", pq.Format)
+def test_copy_in_custom_set_type(conn, testmr, name, mr, format):
+    info = MultirangeInfo.fetch(conn, name)
+    register_multirange(info, conn)
+    cur = conn.cursor()
+    cur.execute(f"create table copymr (id serial primary key, mr {name})")
+
+    with cur.copy(f"copy copymr (mr) from stdin (format {format.name})") as copy:
+        copy.set_types([name])
+        copy.write_row([mr])
+
+    rec = cur.execute("select mr from copymr order by id").fetchone()
+    assert rec[0] == mr
+
+
 @pytest.mark.parametrize("fmt_out", pq.Format)
 def test_load_custom_empty(conn, testmr, fmt_out):
     info = MultirangeInfo.fetch(conn, "testmultirange")
