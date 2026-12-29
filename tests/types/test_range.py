@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from psycopg import pq, sql
+from psycopg import DataError, pq, sql
 from psycopg.adapt import PyFormat
 from psycopg.types import range as range_module
 from psycopg.types.range import Range, RangeInfo, register_range
@@ -136,6 +136,12 @@ def test_dump_builtin_range(conn, pgtype, min, max, bounds, fmt_in):
         (min, max, bounds, r),
     )
     assert cur.fetchone()[0] is True
+
+
+@pytest.mark.parametrize("upper", [Decimal("9.99"), 0.5])
+def test_dump_int_range_non_integer_bound(upper):
+    with pytest.raises(DataError, match="integer expected"):
+        sql.Literal(Range(0, upper)).as_string()
 
 
 wrapper_samples = [

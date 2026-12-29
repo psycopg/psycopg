@@ -12,6 +12,7 @@ from abc import ABC, abstractmethod
 from math import log
 from typing import TYPE_CHECKING, Any, DefaultDict, cast
 from decimal import Context, Decimal, DefaultContext
+from operator import index
 from collections.abc import Callable
 
 from .. import _oids
@@ -49,10 +50,14 @@ class _IntDumper(Dumper):
 
 class _IntOrSubclassDumper(_IntDumper):
     def dump(self, obj: Any) -> Buffer | None:
-        t = type(obj)
-        # Convert to int in order to dump IntEnum or numpy.integer correctly
-        if t is not int:
-            obj = int(obj)
+        # Accept IntEnum and numpy.integer without truncating fractional values.
+        if type(obj) is not int:
+            try:
+                obj = index(obj)
+            except TypeError:
+                raise e.DataError(
+                    f"integer expected, got {type(obj).__name__!r}"
+                ) from None
 
         return str(obj).encode()
 
