@@ -56,6 +56,15 @@ Psycopg 3.4.0 (unreleased)
 - Drop support for Python 3.10 (:ticket:`#1546`).
 
 
+Psycopg 3.3.12 (unreleased)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- Close the prepared statements at protocol level, instead of using
+  :sql:`DEALLOCATE ALL`, after a rollback or a schema change, if the client
+  libpq is version 17 or newer. This avoids pinning the RDS Proxy sessions
+  (:ticket:`#1105`).
+
+
 Current release
 ---------------
 

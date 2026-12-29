@@ -305,6 +305,53 @@ def test_untyped_json(conn):
     assert got == [["jsonb"]]
 
 
+@pytest.mark.parametrize(
+    "pipeline", [False, pytest.param(True, marks=pytest.mark.pipeline)]
+)
+@pytest.mark.parametrize("nstmts", [1, 5])
+def test_clear_close(conn, nstmts, pipeline):
+    # Clearing the cache only affects the statements prepared by Psycopg,
+    # because DEALLOCATE pins the RDS Proxy sessions (ticket #1105).
+    conn.set_autocommit(True)
+    conn.execute("PREPARE foo AS select 1")
+
+    with conn.transaction(force_rollback=True):
+        for i in range(nstmts):
+            conn.execute(f"select {i}", prepare=True)
+        if pipeline:
+            # Clear the cache in the pipeline
+            with conn.pipeline():
+                conn.execute("savepoint sp")
+                conn.execute("rollback to sp")
+                conn.execute("select 'x'", prepare=True)
+    assert not conn._prepared._names
+    assert conn.pgconn.pipeline_status == pq.PipelineStatus.OFF
+
+    got = [stmt.name for stmt in get_prepared_statements(conn)]
+    assert got == (["foo"] if pq.__build_version__ >= 170000 else [])
+
+    conn.execute("select 0", prepare=True)
+
+
+@pytest.mark.skipif(pq.__impl__ != "python", reason="Python-only debug conn")
+def test_clear_no_deallocate(conn, caplog):
+    conn.pgconn = PGconnDebug(conn.pgconn)
+    caplog.set_level(logging.INFO, logger="psycopg.debug")
+
+    for i in range(3):
+        conn.execute(f"select {i}", prepare=True)
+    conn.rollback()
+
+    msgs = [rec.message for rec in caplog.records]
+    closed = [msg for msg in msgs if "PGconn.send_close_prepared" in msg]
+    if pq.__build_version__ >= 170000:
+        assert len(closed) == 3
+        assert not any(("DEALLOCATE" in msg for msg in msgs))
+    else:
+        assert not closed
+        assert any(("DEALLOCATE ALL" in msg for msg in msgs))
+
+
 def test_change_type_execute(conn):
     conn.prepare_threshold = 0
     for i in range(3):
