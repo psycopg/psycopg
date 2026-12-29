@@ -1,4 +1,6 @@
+import sys
 import struct
+import subprocess as sp
 from math import isnan
 
 import pytest
@@ -209,6 +211,35 @@ def test_copy_by_oid(conn, val, nptype, pgtypes, fmt):
     cur.execute(f"select {', '.join(fnames)} from numpyoid")
     rec = cur.fetchone()
     assert rec == (int(val),) * len(fnames)
+
+
+@pytest.mark.slow
+@pytest.mark.subprocess
+@pytest.mark.parametrize("fmt", Format)
+@pytest.mark.crdb_skip("copy")
+def test_copy_by_oid_import_later(dsn, fmt):
+    # The dumpers accept the numpy integers even if numpy is imported after
+    # their first use.
+    script = f"""\
+import sys
+import psycopg
+
+types = ["int2", "int4", "int8", "numeric"]
+
+def copy(conn, val):
+    with conn.cursor().copy("copy t from stdin (format {fmt.name})") as copy:
+        copy.set_types(types)
+        copy.write_row([val] * len(types))
+
+with psycopg.connect({dsn!r}) as conn:
+    conn.execute("create temp table t (a int2, b int4, c int8, d numeric)")
+    copy(conn, 1)
+    assert "numpy" not in sys.modules
+    import numpy as np
+    copy(conn, np.int32(2))
+    assert conn.execute("select * from t").fetchall() == [(1,) * 4, (2,) * 4]
+"""
+    sp.run([sys.executable, "-s", "-c", script], check=True, timeout=30)
 
 
 @pytest.mark.slow
