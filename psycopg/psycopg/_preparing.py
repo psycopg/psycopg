@@ -15,6 +15,7 @@ from collections.abc import Sequence
 from . import pq
 from .abc import PQGen
 from ._queries import PostgresQuery
+from ._capabilities import capabilities
 
 if TYPE_CHECKING:
     from .pq.abc import PGresult
@@ -25,6 +26,8 @@ Key: TypeAlias = tuple[bytes, tuple[int, ...]]
 COMMAND_OK = pq.ExecStatus.COMMAND_OK
 TUPLES_OK = pq.ExecStatus.TUPLES_OK
 PIPELINE_ABORTED = pq.ExecStatus.PIPELINE_ABORTED
+
+_HAS_SEND_CLOSE = capabilities.has_send_close_prepared()
 
 
 class Prepare(IntEnum):
@@ -50,6 +53,8 @@ class PrepareManager:
         # Counter to generate prepared statements names
         self._prepared_idx = 0
 
+        # Names of the statements to deallocate. `None` to deallocate them all
+        # (only used if the libpq can't close them at protocol level).
         self._to_flush = deque[bytes | None]()
 
     @staticmethod
@@ -209,9 +214,12 @@ class PrepareManager:
         """
         self._counts.clear()
         if self._names:
+            if _HAS_SEND_CLOSE:
+                self._to_flush.extend(self._names.values())
+            else:
+                self._to_flush.clear()
+                self._to_flush.append(None)
             self._names.clear()
-            self._to_flush.clear()
-            self._to_flush.append(None)
             return True
         else:
             return False
@@ -223,6 +231,13 @@ class PrepareManager:
         Deallocate unneeded commands in the server, or flush the prepared
         statements server state entirely if necessary.
         """
-        while self._to_flush:
-            name = self._to_flush.popleft()
-            yield from conn._deallocate(name)
+        if not self._to_flush:
+            return
+
+        if _HAS_SEND_CLOSE:
+            names = [name for name in self._to_flush if name is not None]
+            self._to_flush.clear()
+            yield from conn._close_prepared(names)
+        else:
+            while self._to_flush:
+                yield from conn._deallocate(self._to_flush.popleft())
