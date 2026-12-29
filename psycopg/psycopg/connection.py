@@ -33,6 +33,7 @@ from .conninfo import conninfo_attempts, conninfo_to_dict, make_conninfo
 from .conninfo import timeout_from_conninfo
 from ._pipeline import Pipeline
 from ._encodings import conninfo_encoding
+from ._preparing import PrepareManager
 from .transaction import Transaction
 from ._capabilities import capabilities
 from ._server_cursor import ServerCursor
@@ -89,7 +90,7 @@ class Connection(BaseConnection[Row]):
         conninfo: str = "",
         *,
         autocommit: bool = False,
-        prepare_threshold: int | None = 5,
+        prepare_threshold: int | None = PrepareManager.DEFAULT_THRESHOLD,
         context: AdaptContext | None = None,
         row_factory: RowFactory[Row] | None = None,
         cursor_factory: type[Cursor[Row]] | None = None,
@@ -155,7 +156,13 @@ class Connection(BaseConnection[Row]):
             rv.cursor_factory = cursor_factory
         if context:
             rv._adapters = AdaptersMap(context.adapters)
-        rv.prepare_threshold = prepare_threshold
+        try:
+            rv.prepare_threshold = PrepareManager.get_threshold(
+                prepare_threshold, rv.pgconn
+            )
+        except Exception:
+            rv.close()
+            raise
         return rv
 
     @classmethod

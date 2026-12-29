@@ -66,7 +66,10 @@ Starting from 3.2, Psycopg supports prepared statements when using the
 PgBouncer__ middleware, with the following caveats:
 
 - PgBouncer must be version `1.22`__ or newer.
-- PgBouncer `max_prepared_statements`__ must be greater than 0.
+- PgBouncer `max_prepared_statements`__ must be greater than 0. From version
+  1.26 PgBouncer `reports this setting to the clients`__: if it is 0, Psycopg
+  disables prepared statements by itself, unless you specify a
+  `!prepare_threshold` on connection.
 - The libpq version on the client must be from PostgreSQL 17 or newer
   (you can check the `~Capabilities.has_send_close_prepared()` capability to
   verify that the libpq implements the features required by PgBouncer).
@@ -74,6 +77,12 @@ PgBouncer__ middleware, with the following caveats:
 .. __: https://www.pgbouncer.org/
 .. __: https://www.pgbouncer.org/2024/01/pgbouncer-1-22-0
 .. __: https://www.pgbouncer.org/config.html#max_prepared_statements
+.. __: https://github.com/pgbouncer/pgbouncer/pull/1490
+
+.. versionchanged:: 3.4
+    Prepared statements are disabled automatically if PgBouncer reports that it
+    doesn't support them: in this case the default `Connection.prepare_threshold`
+    is `!None`.
 
 .. hint::
 

@@ -35,6 +35,9 @@ Psycopg 3.4.0 (unreleased)
 - Pass the notices received while connecting to the first handler added with
   `~Connection.add_notice_handler()`. Previously they were lost
   (:ticket:`#1291`).
+- Disable :ref:`prepared statements <pgbouncer>` by default when connecting
+  through PgBouncer 1.26 or newer, if it reports that it doesn't support them
+  (:ticket:`#1614`).
 
 .. rubric:: Other changes
 

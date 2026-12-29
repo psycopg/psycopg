@@ -28,6 +28,7 @@ from ._acompat import ALock
 from .conninfo import conninfo_attempts_async, conninfo_to_dict, make_conninfo
 from .conninfo import timeout_from_conninfo
 from ._encodings import conninfo_encoding
+from ._preparing import PrepareManager
 from .transaction import AsyncTransaction
 from .cursor_async import AsyncCursor
 from ._capabilities import capabilities
@@ -93,7 +94,7 @@ class AsyncConnection(BaseConnection[Row]):
         conninfo: str = "",
         *,
         autocommit: bool = False,
-        prepare_threshold: int | None = 5,
+        prepare_threshold: int | None = PrepareManager.DEFAULT_THRESHOLD,
         context: AdaptContext | None = None,
         row_factory: AsyncRowFactory[Row] | None = None,
         cursor_factory: type[AsyncCursor[Row]] | None = None,
@@ -176,7 +177,13 @@ class AsyncConnection(BaseConnection[Row]):
             rv.cursor_factory = cursor_factory
         if context:
             rv._adapters = AdaptersMap(context.adapters)
-        rv.prepare_threshold = prepare_threshold
+        try:
+            rv.prepare_threshold = PrepareManager.get_threshold(
+                prepare_threshold, rv.pgconn
+            )
+        except Exception:
+            await rv.close()
+            raise
         return rv
 
     @classmethod

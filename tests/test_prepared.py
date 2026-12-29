@@ -16,12 +16,28 @@ import pytest
 from psycopg import pq
 from psycopg.rows import namedtuple_row
 from psycopg.pq._debug import PGconnDebug
+from psycopg._preparing import PrepareManager
 
 
-@pytest.mark.parametrize("value", [None, 0, 3])
+@pytest.mark.parametrize("value", [None, 0, 3, 5])
 def test_prepare_threshold_init(conn_cls, dsn, value):
     with conn_cls.connect(dsn, prepare_threshold=value) as conn:
         assert conn.prepare_threshold == value
+
+
+@pytest.mark.parametrize("value, exctype", [(-2, ValueError), ("5", TypeError)])
+def test_prepare_threshold_bad(conn_cls, dsn, value, exctype):
+    with pytest.raises(exctype):
+        conn_cls.connect(dsn, prepare_threshold=value)
+
+
+def test_prepare_threshold_default(conn_cls, dsn):
+    with conn_cls.connect(dsn) as conn:
+        # The database under test might be behind a PgBouncer
+        want = PrepareManager.get_threshold(
+            PrepareManager.DEFAULT_THRESHOLD, conn.pgconn
+        )
+        assert conn.prepare_threshold == want
 
 
 def test_dont_prepare(conn):

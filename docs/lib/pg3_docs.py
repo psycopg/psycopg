@@ -267,6 +267,9 @@ def tidy_signature(app, what, name, obj, options, signature, return_annotation):
     - Render the internal ``BaseCursor`` (e.g. in row factories) as the public
       classes it stands for.
 
+    - Render the default `!prepare_threshold` as ``Default``: the number is only
+      a placeholder for a value which depends on the server.
+
     - Drop private parameters, such as ``__PQfinish`` in ``PGconn.finish()``,
       which only bind a function for the object finalizer.
     """
@@ -274,6 +277,7 @@ def tidy_signature(app, what, name, obj, options, signature, return_annotation):
     def tidy(text):
         if text:
             text = re.sub(r"<class '(?:[\w.]+\.)?(\w+)'>", r"\1", text)
+            text = re.sub(r"(\bprepare_threshold: [^=,]+ = )-1\b", r"\1Default", text)
             # The parameter name is mangled, e.g. '_PGconn__PQfinish'.
             text = re.sub(
                 r"(?:, )?\b_\w+__\w+(?:: [^=,)\s]+)?(?: = <[^>]*>)?", "", text

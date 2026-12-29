@@ -410,7 +410,8 @@ class BaseConnection(Generic[Row]):
         - If it is set to `!None`, prepared statements are disabled on the
           connection.
 
-        Default value: 5
+        Default value: 5, or `!None` if the server is known not to support
+        prepared statements.
         """
         return self._prepared.prepare_threshold
 

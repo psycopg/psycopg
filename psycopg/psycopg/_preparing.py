@@ -18,7 +18,7 @@ from ._queries import PostgresQuery
 from ._capabilities import capabilities
 
 if TYPE_CHECKING:
-    from .pq.abc import PGresult
+    from .pq.abc import PGconn, PGresult
     from ._connection_base import BaseConnection
 
 Key: TypeAlias = tuple[bytes, tuple[int, ...]]
@@ -37,6 +37,9 @@ class Prepare(IntEnum):
 
 
 class PrepareManager:
+    # Threshold requesting the default suitable for the server: see `get_threshold()`.
+    DEFAULT_THRESHOLD = -1
+
     # Number of times a query is executed before it is prepared.
     prepare_threshold: int | None = 5
 
@@ -56,6 +59,32 @@ class PrepareManager:
         # Names of the statements to deallocate. `None` to deallocate them all
         # (only used if the libpq can't close them at protocol level).
         self._to_flush = deque[bytes | None]()
+
+    @classmethod
+    def get_threshold(cls, threshold: int | None, pgconn: PGconn) -> int | None:
+        """
+        Return the `prepare_threshold` to use for the threshold requested.
+
+        If it is `DEFAULT_THRESHOLD`, return the default for the server
+        connected: `!None` if the connection goes through a PgBouncer which
+        doesn't support prepared statements, because they would fail. PgBouncer
+        reports its configuration from version 1.26.
+
+        Raise `!ValueError` for the other negative numbers.
+        """
+        if threshold != cls.DEFAULT_THRESHOLD:
+            if threshold is not None and threshold < 0:
+                raise ValueError(f"prepare_threshold can't be negative: {threshold}")
+            return threshold
+
+        # In session mode the prepared statements work anyway.
+        status = pgconn.parameter_status
+        if status(b"pgbouncer.max_prepared_statements") == b"0" and (
+            status(b"pgbouncer.pool_mode") in (b"transaction", b"statement")
+        ):
+            return None
+
+        return cls.prepare_threshold
 
     @staticmethod
     def key(query: PostgresQuery) -> Key:
