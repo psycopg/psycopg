@@ -9,8 +9,10 @@ import pytest
 import psycopg
 from psycopg import sql
 from psycopg.pq import Format
+from psycopg._oids import TEXT_OID
 
 from .acompat import skip_async
+from .fix_crdb import is_crdb
 from .test_sql import no_e
 from .test_adapt import make_dumper
 
@@ -34,7 +36,8 @@ def test_connection_execute(conn):
     assert cur.fetchone() == ("hello",)
     assert cur._query.query == b"select $1"
     assert cur._query.params == [b"hello"]
-    assert cur._query.types == (0,)
+    # On CockroachDB the strings are dumped as text
+    assert cur._query.types == (TEXT_OID if is_crdb(conn) else 0,)
 
 
 @pytest.mark.parametrize(
