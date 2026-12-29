@@ -56,6 +56,15 @@ Psycopg 3.4.0 (unreleased)
 - Drop support for Python 3.10 (:ticket:`#1546`).
 
 
+Psycopg 3.3.12 (unreleased)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- Use the ``cp932`` codec, instead of ``shift_jis``, with the ``SJIS`` client
+  encoding, as PostgreSQL does. Previously the NEC and IBM extension
+  characters raised `!UnicodeError` and a few symbols, such as the fullwidth
+  tilde, were returned as a different character.
+
+
 Current release
 ---------------
 

@@ -46,7 +46,8 @@ _py_codecs = (
     (("LATIN9", "ISO885915"), "iso8859-15"),
     # "MULE_INTERNAL" not available in Python
     (("SHIFT_JIS_2004",), "shift_jis_2004"),
-    (("SJIS", "Mskanji", "ShiftJIS", "WIN932", "Windows932"), "shift_jis"),
+    # PostgreSQL SJIS is the Windows code page 932 (see UCS_to_SJIS.pl)
+    (("SJIS", "Mskanji", "ShiftJIS", "WIN932", "Windows932"), "cp932"),
     # this actually means no encoding, see PostgreSQL docs
     # it is special-cased by the text loader.
     (("SQL_ASCII",), "ascii"),
