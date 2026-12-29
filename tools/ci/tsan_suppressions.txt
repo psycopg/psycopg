@@ -11,3 +11,8 @@ race:libssl.so
 # thread starting them (sys.flags.thread_inherit_context), and creating a
 # Decimal writes the context flags.
 race:dec_addstatus
+
+# Cython reads the pointer to the weak references of an object being deallocated
+# without atomics. Harmless: to be removed when fixed in Cython.
+# https://github.com/cython/cython/issues/8274
+race_top:__pyx_tp_dealloc_9psycopg_c_2pq_PGconn
