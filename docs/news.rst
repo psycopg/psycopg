@@ -56,6 +56,14 @@ Psycopg 3.4.0 (unreleased)
 - Drop support for Python 3.10 (:ticket:`#1546`).
 
 
+Psycopg 3.3.12 (unreleased)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- Fix `~Connection.tpc_rollback()` after a failed `~Connection.tpc_prepare()`.
+  Previously it raised an error and left the connection unusable
+  (:ticket:`#1610`).
+
+
 Current release
 ---------------
 
