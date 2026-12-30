@@ -1058,3 +1058,16 @@ async def test_change_loader_results(aconn):
     assert (await cur.fetchone()) is None
     await cur.set_result(0)
     assert (await cur.fetchall()) == [("foo3",)]
+
+
+@pytest.mark.parametrize("size", [1, pytest.param(2, marks=pytest.mark.libpq(">= 17"))])
+async def test_change_loader_stream(aconn, size):
+    cur = aconn.cursor()
+    recs = []
+    query = "select x::text from generate_series(1, 4) x"
+    async for rec in cur.stream(query, size=size):
+        recs.append(rec)
+        if len(recs) == 1:
+            cur.adapters.register_loader("text", make_loader("a"))
+
+    assert recs == [("1",), ("2a",), ("3a",), ("4a",)]

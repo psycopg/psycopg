@@ -72,6 +72,10 @@ Psycopg 3.3.12 (unreleased)
 - Don't send an unneeded Flush message at the end of a :ref:`pipeline
   <pipeline-mode>` and of `~Cursor.executemany()`. After it, RDS Proxy didn't
   release the connection until the next query (:ticket:`#1105`).
+- Fix calling `~adapt.AdaptersMap.register_loader()` on the adapters of a
+  binary server-side cursor already executed, or during
+  `~Cursor.stream()`. Previously data might be loaded incorrectly or the C
+  implementation might crash (:ticket:`#1612`).
 - Fix dumping numpy integers by `~Copy.write_row()` after
   `~Copy.set_types()`, if numpy is imported after the first use of the
   dumpers (:ticket:`#1618`).

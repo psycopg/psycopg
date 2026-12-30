@@ -1050,3 +1050,16 @@ def test_change_loader_results(conn):
     assert cur.fetchone() is None
     cur.set_result(0)
     assert cur.fetchall() == [("foo3",)]
+
+
+@pytest.mark.parametrize("size", [1, pytest.param(2, marks=pytest.mark.libpq(">= 17"))])
+def test_change_loader_stream(conn, size):
+    cur = conn.cursor()
+    recs = []
+    query = "select x::text from generate_series(1, 4) x"
+    for rec in cur.stream(query, size=size):
+        recs.append(rec)
+        if len(recs) == 1:
+            cur.adapters.register_loader("text", make_loader("a"))
+
+    assert recs == [("1",), ("2a",), ("3a",), ("4a",)]

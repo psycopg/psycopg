@@ -6,7 +6,7 @@ from psycopg import errors as e
 from psycopg import pq, rows
 
 from .acompat import alist
-from .test_adapt import make_loader
+from .test_adapt import make_bin_loader, make_loader
 from ._test_cursor import ph
 
 pytestmark = pytest.mark.crdb_skip("server-side cursor")
@@ -151,6 +151,19 @@ async def test_binary_cursor_text_override(aconn):
     assert cur.pgresult.fformat(0) == 1
     assert cur.pgresult.get_value(0, 0) == b"\x00\x00\x00\x01"
     await cur.close()
+
+
+@pytest.mark.parametrize("fmt_out", pq.Format)
+async def test_change_loader_results(aconn, fmt_out):
+    make = make_loader if fmt_out == pq.Format.TEXT else make_bin_loader
+    query = "select x, x % 2 = 1, x::text from generate_series(1, 3) x"
+    async with aconn.cursor("foo", binary=fmt_out == pq.Format.BINARY) as cur:
+        await cur.execute(query)
+        cur.adapters.register_loader("text", make("a"))
+        assert (await cur.fetchone()) == (1, True, "1a")
+        cur.adapters.register_loader("text", make("b"))
+        assert (await cur.fetchall()) == [(2, False, "2b"), (3, True, "3b")]
+        assert cur.rownumber == 3
 
 
 async def test_close(aconn, recwarn):

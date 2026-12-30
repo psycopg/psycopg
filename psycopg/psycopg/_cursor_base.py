@@ -49,7 +49,7 @@ class BaseCursor(Generic[ConnectionType, Row]):
     __slots__ = """
         _conn format _adapters arraysize _closed _results pgresult _pos
         _iresult _rowcount _query _tx _last_query _row_factory _make_row
-        _pgconn _execmany_returning _statusmessage
+        _pgconn _execmany_returning _statusmessage _result_format
         __weakref__
         """.split()
 
@@ -79,6 +79,8 @@ class BaseCursor(Generic[ConnectionType, Row]):
         self.pgresult: PGresult | None = None
         self._pos = 0
         self._iresult = 0
+        # Format to load the current result with, if not the one of the result.
+        self._result_format: pq.Format | None = None
         self._rowcount = -1
         self._statusmessage: bytes | None = None
         self._query: PostgresQuery | None
@@ -503,6 +505,7 @@ class BaseCursor(Generic[ConnectionType, Row]):
         Select one of the results in the cursor as the active one.
         """
         self._iresult = i
+        self._result_format = format
         res = self.pgresult = self._results[i]
 
         # Note: the only reason to override format is to correctly set
@@ -561,10 +564,9 @@ class BaseCursor(Generic[ConnectionType, Row]):
         if tx := getattr(self, "_tx", None):
             tx.set_pgresult(None, set_loaders=False)
         self._tx = adapt.Transformer(self)
-        pos = self._pos
-        if self._iresult < len(self._results):
-            self._select_current_result(self._iresult)
-            self._pos = pos
+        if self.pgresult:
+            self._tx.set_pgresult(self.pgresult, format=self._result_format)
+            self._make_row = self._make_row_maker()
 
     def _send_prepare(self, name: bytes, query: PostgresQuery) -> None:
         if self._conn._pipeline:
