@@ -116,6 +116,7 @@ class BaseConnection(Generic[Row]):
         self._closed = False  # closed by an explicit close()
         self._prepared: PrepareManager = PrepareManager()
         self._tpc: tuple[Xid, bool] | None = None  # xid, prepared
+        self._tpc_failed = False  # tpc_prepare() called, but not succeeded
 
         # Gather notifies when the notifies() generator is not running.
         # It will be set to None during `notifies()` generator run.
@@ -668,6 +669,7 @@ class BaseConnection(Generic[Row]):
             )
 
         self._tpc = (xid, False)
+        self._tpc_failed = False
         yield from self._exec_command(self._get_tx_start_command())
 
     def _tpc_prepare_gen(self) -> PQGen[None]:
@@ -679,11 +681,17 @@ class BaseConnection(Generic[Row]):
             raise e.ProgrammingError(
                 "'tpc_prepare()' cannot be used during a prepared two-phase transaction"
             )
+        self._check_tpc_failed("tpc_prepare()")
+
+        # If the server rejects PREPARE, the transaction is already rolled back.
+        self._tpc_failed = True
         xid = self._tpc[0]
-        self._tpc = (xid, True)
         yield from self._exec_command(SQL("PREPARE TRANSACTION {}").format(str(xid)))
         if self._pipeline:
             yield from self._pipeline._sync_gen()
+
+        self._tpc = (xid, True)
+        self._tpc_failed = False
 
     def _tpc_finish_gen(
         self, action: LiteralString, xid: Xid | str | None
@@ -706,6 +714,8 @@ class BaseConnection(Generic[Row]):
                 xid = Xid.from_string(xid)
 
         if self._tpc and not self._tpc[1]:
+            if action == "COMMIT":
+                self._check_tpc_failed(fname)
             meth: Callable[[], PQGen[None]]
             meth = getattr(self, f"_{action.lower()}_gen")
             self._tpc = None
@@ -715,6 +725,14 @@ class BaseConnection(Generic[Row]):
                 SQL("{} PREPARED {}").format(SQL(action), str(xid))
             )
             self._tpc = None
+
+    def _check_tpc_failed(self, fname: str) -> None:
+        """Raise an exception if `tpc_prepare()` was called and failed."""
+        if self._tpc_failed:
+            raise e.ProgrammingError(
+                f"{fname} cannot be used: the two-phase transaction has failed;"
+                " call tpc_rollback()"
+            )
 
     def _check_tpc(self) -> None:
         """Raise NotSupportedError if TPC is not supported."""
