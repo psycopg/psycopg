@@ -84,6 +84,14 @@ PgBouncer__ middleware, with the following caveats:
     doesn't support them: in this case the default `Connection.prepare_threshold`
     is `!None`.
 
+.. note::
+
+    If PgBouncer uses the ``statement`` `pool mode`__, transactions are not
+    available: you must connect using `!autocommit=True`, otherwise the first
+    query fails with an `~psycopg.OperationalError`. See :ref:`autocommit`.
+
+    .. __: https://www.pgbouncer.org/config.html#pool_mode
+
 .. hint::
 
     If libpq 17 is not available on your client, but PgBouncer is 1.22 or

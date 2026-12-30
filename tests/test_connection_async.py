@@ -464,6 +464,28 @@ async def test_autocommit_readonly_property(aconn):
     assert not aconn.autocommit
 
 
+async def test_statement_mode(aconn_cls, pgbouncer):
+    dsn = pgbouncer.get_dsn("statement")
+    # PgBouncer refuses to start a transaction: the query is not even sent.
+    async with await aconn_cls.connect(dsn) as conn:
+        with pytest.raises(e.OperationalError, match="statement pooling mode"):
+            await conn.execute("select 1")
+        assert conn.closed
+
+
+async def test_statement_mode_autocommit(aconn_cls, pgbouncer):
+    dsn = pgbouncer.get_dsn("statement")
+    async with await aconn_cls.connect(dsn, autocommit=True) as conn:
+        cur = await conn.execute("select 1")
+        assert await cur.fetchone() == (1,)
+
+    # It must be possible to connect and set autocommit later.
+    async with await aconn_cls.connect(dsn) as conn:
+        await conn.set_autocommit(True)
+        cur = await conn.execute("select 1")
+        assert await cur.fetchone() == (1,)
+
+
 async def test_autocommit(aconn):
     assert aconn.autocommit is False
     await aconn.set_autocommit(True)

@@ -461,6 +461,28 @@ def test_auto_transaction_fail(conn):
     assert conn.pgconn.transaction_status == pq.TransactionStatus.INTRANS
 
 
+def test_statement_mode(conn_cls, pgbouncer):
+    dsn = pgbouncer.get_dsn("statement")
+    # PgBouncer refuses to start a transaction: the query is not even sent.
+    with conn_cls.connect(dsn) as conn:
+        with pytest.raises(e.OperationalError, match="statement pooling mode"):
+            conn.execute("select 1")
+        assert conn.closed
+
+
+def test_statement_mode_autocommit(conn_cls, pgbouncer):
+    dsn = pgbouncer.get_dsn("statement")
+    with conn_cls.connect(dsn, autocommit=True) as conn:
+        cur = conn.execute("select 1")
+        assert cur.fetchone() == (1,)
+
+    # It must be possible to connect and set autocommit later.
+    with conn_cls.connect(dsn) as conn:
+        conn.set_autocommit(True)
+        cur = conn.execute("select 1")
+        assert cur.fetchone() == (1,)
+
+
 def test_autocommit(conn):
     assert conn.autocommit is False
     conn.set_autocommit(True)
