@@ -688,7 +688,11 @@ class ConnectionPool(Generic[CT], BasePool):
 
         conn._pool = self
 
-        self._do_configure(conn)
+        try:
+            self._do_configure(conn)
+        except CLIENT_EXCEPTIONS:
+            self._close_connection(conn)
+            raise
 
         # Set an expiry date, with some randomness to avoid mass reconnection
         self._set_connection_expiry_date(conn)
