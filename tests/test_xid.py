@@ -1,3 +1,5 @@
+import pytest
+
 import psycopg
 
 
@@ -25,3 +27,23 @@ class TestXidObject:
 
         x2 = psycopg.Xid.from_string("99_xxx_yyy")
         str(x2) == "99_xxx_yyy"
+
+    def test_xid_from_parts(self):
+        x1 = psycopg.Xid.from_parts(None, "foo", None)
+        assert x1.format_id is None
+        assert x1.gtrid == "foo"
+        assert x1.bqual is None
+        assert str(x1) == "foo"
+
+        x2 = psycopg.Xid.from_parts(1, "foo", "bar")
+        assert x2.format_id == 1
+        assert x2.gtrid == "foo"
+        assert x2.bqual == "bar"
+
+        with pytest.raises(TypeError, match="if format_id is None, bqual must be None"):
+            psycopg.Xid.from_parts(None, "foo", "bar")
+
+        with pytest.raises(
+            TypeError, match="if format_id is specified, bqual must be too"
+        ):
+            psycopg.Xid.from_parts(1, "foo", None)

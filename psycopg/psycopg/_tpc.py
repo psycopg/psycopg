@@ -72,7 +72,7 @@ class Xid:
             if len(gtrid) > 64:
                 raise ValueError("gtrid must be not longer than 64 chars")
 
-        elif bqual is None:
+        elif bqual is not None:
             raise TypeError("if format_id is None, bqual must be None too")
 
         return Xid(format_id, gtrid, bqual)
