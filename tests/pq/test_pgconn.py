@@ -325,6 +325,7 @@ def test_server_version(pgconn):
         pgconn.server_version
 
 
+@pytest.mark.pgbouncer_skip("backend pid")
 def test_socket(pgconn):
     socket = pgconn.socket
     assert socket > 0
@@ -646,6 +647,7 @@ def test_cancel_free(pgconn):
     cancel.free()
 
 
+@pytest.mark.pgbouncer_skip("notify")
 @pytest.mark.crdb_skip("notify")
 def test_notify(pgconn):
     assert pgconn.notifies() is None
@@ -802,6 +804,7 @@ def role(pgconn: PGconn) -> Iterator[tuple[bytes, bytes]]:
         pytest.fail(f"failed to drop {user} role: {r.get_error_message()}")
 
 
+@pytest.mark.pgbouncer_skip("password")
 @pytest.mark.libpq(">= 17")
 def test_change_password(pgconn, dsn, role):
     user, passwd = role

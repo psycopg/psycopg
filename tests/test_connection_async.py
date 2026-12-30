@@ -217,6 +217,7 @@ async def test_close_in_copy_block(aconn, caplog, monkeypatch):
     assert "still in use" in caplog.records[-1].message
 
 
+@pytest.mark.pgbouncer_skip("backend pid")
 @pytest.mark.crdb_skip("pg_terminate_backend")
 async def test_broken(aconn):
     with pytest.raises(psycopg.OperationalError):
@@ -317,6 +318,7 @@ async def test_context_close(aconn):
         await aconn.close()
 
 
+@pytest.mark.pgbouncer_skip("backend pid")
 @pytest.mark.crdb_skip("pg_terminate_backend")
 async def test_context_inerror_rollback_no_clobber(aconn_cls, conn, dsn, caplog):
     caplog.set_level(logging.WARNING, logger="psycopg")
@@ -639,6 +641,7 @@ async def test_notice_handlers(aconn, caplog):
         aconn.remove_notice_handler(cb1)
 
 
+@pytest.mark.pgbouncer_skip("startup options")
 @pytest.mark.crdb("skip", reason="no debug messages on connection")
 async def test_notice_handler_connecting(aconn_cls, dsn):
     # At this level the server sends messages before the connection is ready.
@@ -786,6 +789,7 @@ async def test_set_transaction_param_implicit(aconn, param, autocommit):
         await aconn.rollback()
 
 
+@pytest.mark.pgbouncer_skip("session settings")
 @pytest.mark.parametrize("param", tx_params_isolation)
 async def test_set_transaction_param_reset(aconn, param):
     await aconn.execute(
@@ -1246,6 +1250,7 @@ async def test_resolve_hostaddr_conn(aconn_cls, monkeypatch, fake_resolve):
     assert conninfo_to_dict(got) == {"host": "foo.com", "hostaddr": "1.1.1.1"}
 
 
+@pytest.mark.pgbouncer_skip("backend pid")
 @pytest.mark.crdb_skip("pg_terminate_backend")
 async def test_right_exception_on_server_disconnect(aconn):
     # `wait` implementations that are not responsive enough will cause this to fail.

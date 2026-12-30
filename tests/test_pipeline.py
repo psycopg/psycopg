@@ -421,6 +421,7 @@ def test_executemany_trace(conn, trace):
     assert len([i for i in items if i.type == "Sync"]) == 1
 
 
+@pytest.mark.pgbouncer_skip("temp tables")
 @pytest.mark.crdb("skip", reason="temp tables")
 def test_executemany_trace_returning(conn, trace):
     conn.set_autocommit(True)
@@ -444,6 +445,7 @@ def test_executemany_trace_returning(conn, trace):
     assert len([i for i in items if i.type == "Sync"]) == 1
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_prepared(conn):
     conn.set_autocommit(True)
     with conn.pipeline():
@@ -459,6 +461,7 @@ def test_prepared(conn):
         assert r == 1
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_auto_prepare(conn):
     conn.prepared_threshold = 5
     with conn.pipeline():
@@ -473,6 +476,7 @@ def test_auto_prepare(conn):
     assert res == [0] * 5 + [1] * 5
 
 
+@pytest.mark.pgbouncer_skip("prepare")
 def test_prepare_error(conn):
     """Regression test for GH issue #585.
 
@@ -489,6 +493,7 @@ def test_prepare_error(conn):
         conn.execute(stmt, ["bar"])
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 @pytest.mark.parametrize("query", [";", "select 1 / 0"])
 def test_deallocate_not_cached(conn, query):
     """
@@ -514,6 +519,7 @@ def test_deallocate_not_cached(conn, query):
     assert len(conn._prepared._names) == 1
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_prepare_aborted(conn):
     """
     Don't deallocate statements not prepared because the pipeline was aborted.
@@ -532,6 +538,7 @@ def test_prepare_aborted(conn):
     assert cur.fetchone() == (0,)
 
 
+@pytest.mark.pgbouncer_skip("prepare")
 def test_prepare_counted_query_aborted(conn):
     """
     A query counted but not prepared yet, which crosses the prepare threshold
@@ -564,6 +571,7 @@ def test_prepare_counted_query_aborted(conn):
     assert cur.fetchone() == (3,)
 
 
+@pytest.mark.pgbouncer_skip("prepare")
 @pytest.mark.parametrize("stmt", ["DEALLOCATE ALL", "DISCARD ALL"])
 def test_discarding_statements_repeated(conn, stmt):
     conn.set_autocommit(True)

@@ -162,6 +162,7 @@ async def test_reconnect_failure(proxy, async_cb):
         assert p._nconns == 0
 
 
+@pytest.mark.pgbouncer_skip("session settings")
 async def test_configure(dsn):
     inits = 0
 

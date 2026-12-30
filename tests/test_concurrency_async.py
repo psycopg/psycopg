@@ -118,6 +118,7 @@ async def test_cancel_stream(aconn):
     assert await cur.fetchone() == (1,)
 
 
+@pytest.mark.pgbouncer_skip("backend pid")
 @pytest.mark.slow
 @pytest.mark.timing
 @pytest.mark.crdb_skip("pg_terminate_backend")
@@ -200,6 +201,7 @@ asyncio.run(main())
     assert proc.returncode == 0
 
 
+@pytest.mark.pgbouncer_skip("backend pid")
 @pytest.mark.slow
 @pytest.mark.subprocess
 @pytest.mark.crdb("skip")
@@ -298,6 +300,7 @@ asyncio.run(main(), **kwargs)
     assert t1 - t0 < 1.0
 
 
+@pytest.mark.pgbouncer_skip("backend pid")
 @pytest.mark.slow
 @pytest.mark.subprocess
 @pytest.mark.crdb("skip")
@@ -436,6 +439,7 @@ asyncio.run(main())
     assert cp.stdout.rstrip() == "ok"
 
 
+@pytest.mark.pgbouncer_skip("backend pid")
 @pytest.mark.slow
 @pytest.mark.crdb("skip")
 @pytest.mark.skipif(

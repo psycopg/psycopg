@@ -511,3 +511,70 @@ jobs:
 
 
   # }}}
+
+  pgbouncer:  # {{{
+    runs-on: ubuntu-latest
+    if: github.event_name != 'schedule' || github.repository == 'psycopg/psycopg'
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Images: https://hub.docker.com/r/edoburu/pgbouncer/tags
+          #
+          # 1.22 is the first version supporting prepared statements with Psycopg.
+          # From 1.26 PgBouncer reports if they are not enabled.
+          - {impl: c, pgbouncer: "v1.26.2-p0", python: "3.14"}
+          - {impl: python, pgbouncer: "1.22.1-p0", python: "3.12"}
+
+    env:
+      PSYCOPG_IMPL: ${{ matrix.impl }}
+      DEPS: ./psycopg[test] ./psycopg_pool
+      PSYCOPG_TEST_DSN: "host=127.0.0.1 port=6432 user=postgres password=password"
+
+    services:
+      postgresql:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: password
+          POSTGRES_INITDB_ARGS: "-c max_prepared_transactions=10"
+        ports:
+          - 5432:5432
+        # Wait until postgres has started
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Start PgBouncer
+        # Not a service because it needs the configuration in the repository.
+        run: >-
+          docker run -d --network host
+          -v "$PWD/tools/ci/pgbouncer:/etc/pgbouncer:ro"
+          edoburu/pgbouncer:${{ matrix.pgbouncer }}
+
+      - name: Install the wanted libpq version
+        # PgBouncer needs the statements closed at protocol level (libpq >= 17).
+        run: sudo ./tools/ci/ci_install_libpq.sh newest
+
+      - name: Include psycopg-c to the packages to install
+        if: ${{ matrix.impl == 'c' }}
+        run: |
+          echo "DEPS=$DEPS ./psycopg_c" >> $GITHUB_ENV
+
+      - name: Install Python packages
+        run: pip install $DEPS
+
+      - name: Run tests
+        run: ./tools/ci/ci_test.sh
+
+
+  # }}}

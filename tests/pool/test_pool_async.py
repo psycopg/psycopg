@@ -174,6 +174,7 @@ async def test_wait_ready(dsn, monkeypatch):
         await p.wait(0.0001)  # idempotent
 
 
+@pytest.mark.pgbouncer_skip("session settings")
 async def test_configure(dsn):
     inits = 0
 
@@ -220,6 +221,7 @@ async def test_unmanaged_connection(dsn):
             assert (await res.fetchone()) == (2,)
 
 
+@pytest.mark.pgbouncer_skip("session settings")
 async def test_unmanaged_connection_configure(dsn):
     inits = 0
 
@@ -903,6 +905,7 @@ async def test_check_interrupted(dsn, meth):
         assert p.get_stats()["pool_available"] == 3
 
 
+@pytest.mark.pgbouncer_skip("backend pid")
 @pytest.mark.crdb_skip("pg_terminate_backend")
 async def test_connect_no_check(dsn):
     async with pool.AsyncConnectionPool(dsn, min_size=2) as p:
@@ -919,6 +922,7 @@ async def test_connect_no_check(dsn):
                     await conn2.execute("select 2")
 
 
+@pytest.mark.pgbouncer_skip("backend pid")
 @pytest.mark.crdb_skip("pg_terminate_backend")
 @pytest.mark.parametrize("autocommit", [True, False])
 async def test_connect_check(dsn, caplog, autocommit):
@@ -951,6 +955,7 @@ async def test_connect_check(dsn, caplog, autocommit):
     assert not caplog.records
 
 
+@pytest.mark.pgbouncer_skip("backend pid")
 @pytest.mark.parametrize("autocommit", [True, False])
 @pytest.mark.crdb_skip("pg_terminate_backend")
 async def test_getconn_check(dsn, caplog, autocommit):
@@ -1048,6 +1053,7 @@ async def test_stats_connect(proxy, monkeypatch):
         assert stats["connections_lost"] == 3
 
 
+@pytest.mark.pgbouncer_skip("backend pid")
 @pytest.mark.crdb_skip("pg_terminate_backend")
 async def test_stats_check(dsn):
     async with pool.AsyncConnectionPool(

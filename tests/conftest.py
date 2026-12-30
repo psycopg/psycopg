@@ -18,6 +18,7 @@ pytest_plugins = (
     "tests.fix_psycopg",
     "tests.fix_crdb",
     "tests.fix_gc",
+    "tests.fix_pgbouncer",
     "tests.pool.fix_pool",
 )
 

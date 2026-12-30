@@ -138,6 +138,7 @@ async def test_rollback_on_exception_exit(aconn):
     assert not await inserted(aconn)
 
 
+@pytest.mark.pgbouncer_skip("backend pid")
 @pytest.mark.crdb_skip("pg_terminate_backend")
 async def test_context_inerror_rollback_no_clobber(
     aconn_cls, aconn, apipeline, dsn, caplog

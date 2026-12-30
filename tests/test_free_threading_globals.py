@@ -338,8 +338,9 @@ atexit.register(pool.close)
 """
 
 # Marks to skip the cases if a feature is not available.
-cold_marks: dict[str, list[str]] = {case: [] for case in cold_cases}
-cold_marks["pipeline"].append("pipeline")
+cold_marks: dict[str, list[pytest.MarkDecorator]] = {case: [] for case in cold_cases}
+cold_marks["pipeline"].append(pytest.mark.pipeline)
+cold_marks["copy"].append(pytest.mark.pgbouncer_skip("temp tables"))
 
 COLD_SETUP = """\
 from contextlib import contextmanager
@@ -380,10 +381,7 @@ def cold_types(svcconn):
 @pytest.mark.crdb("skip", reason="the scripts use PostgreSQL types and adapters")
 @pytest.mark.parametrize(
     "case",
-    [
-        pytest.param(case, marks=[getattr(pytest.mark, m) for m in cold_marks[case]])
-        for case in cold_cases
-    ],
+    [pytest.param(case, marks=cold_marks[case]) for case in cold_cases],
 )
 def test_cold_start(dsn, case, cold_types):
     setup = COLD_SETUP.format(dsn=dsn) + cold_cases[case]

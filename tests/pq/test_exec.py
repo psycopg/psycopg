@@ -93,6 +93,7 @@ def test_prepare(pgconn):
         pgconn.exec_prepared(b"prep", [b"3", b"5"])
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_prepare_types(pgconn):
     res = pgconn.prepare(b"prep", b"select $1 + $2", [23, 23])
     assert res.status == pq.ExecStatus.COMMAND_OK, res.error_message
@@ -126,6 +127,7 @@ def test_exec_prepared_binary_out(pgconn, fmt, out):
     assert res.get_value(0, 0) == out
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 @pytest.mark.libpq(">= 17")
 def test_close_prepared(pgconn):
     res = pgconn.prepare(b"prep", b"select $1::int + $2::int")

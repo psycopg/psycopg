@@ -174,6 +174,7 @@ def test_wait_ready(dsn, monkeypatch):
         p.wait(0.0001)  # idempotent
 
 
+@pytest.mark.pgbouncer_skip("session settings")
 def test_configure(dsn):
     inits = 0
 
@@ -220,6 +221,7 @@ def test_unmanaged_connection(dsn):
             assert res.fetchone() == (2,)
 
 
+@pytest.mark.pgbouncer_skip("session settings")
 def test_unmanaged_connection_configure(dsn):
     inits = 0
 
@@ -853,6 +855,7 @@ def test_check_interrupted(dsn, meth):
         assert p.get_stats()["pool_available"] == 3
 
 
+@pytest.mark.pgbouncer_skip("backend pid")
 @pytest.mark.crdb_skip("pg_terminate_backend")
 def test_connect_no_check(dsn):
     with pool.ConnectionPool(dsn, min_size=2) as p:
@@ -869,6 +872,7 @@ def test_connect_no_check(dsn):
                     conn2.execute("select 2")
 
 
+@pytest.mark.pgbouncer_skip("backend pid")
 @pytest.mark.crdb_skip("pg_terminate_backend")
 @pytest.mark.parametrize("autocommit", [True, False])
 def test_connect_check(dsn, caplog, autocommit):
@@ -901,6 +905,7 @@ def test_connect_check(dsn, caplog, autocommit):
     assert not caplog.records
 
 
+@pytest.mark.pgbouncer_skip("backend pid")
 @pytest.mark.parametrize("autocommit", [True, False])
 @pytest.mark.crdb_skip("pg_terminate_backend")
 def test_getconn_check(dsn, caplog, autocommit):
@@ -998,6 +1003,7 @@ def test_stats_connect(proxy, monkeypatch):
         assert stats["connections_lost"] == 3
 
 
+@pytest.mark.pgbouncer_skip("backend pid")
 @pytest.mark.crdb_skip("pg_terminate_backend")
 def test_stats_check(dsn):
     with pool.ConnectionPool(
