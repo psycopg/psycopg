@@ -16,6 +16,7 @@ from .acompat import Event, gather, sleep, spawn
 pytestmark = pytest.mark.crdb_skip("notify")
 
 
+@pytest.mark.pgbouncer_skip("notify")
 def test_notify_handlers(conn):
     nots1 = []
     nots2 = []
@@ -55,6 +56,7 @@ def test_notify_handlers(conn):
         conn.remove_notify_handler(cb1)
 
 
+@pytest.mark.pgbouncer_skip("notify")
 @pytest.mark.slow
 @pytest.mark.timing
 def test_notify(conn_cls, conn, dsn):
@@ -110,6 +112,7 @@ def test_no_notify_timeout(conn):
     assert 0.5 <= dt < 0.75
 
 
+@pytest.mark.pgbouncer_skip("notify")
 @pytest.mark.slow
 @pytest.mark.timing
 def test_notify_timeout(conn_cls, conn, dsn):
@@ -135,6 +138,7 @@ def test_notify_timeout(conn_cls, conn, dsn):
     assert times[2] - times[1] == pytest.approx(0.25, 0.1)
 
 
+@pytest.mark.pgbouncer_skip("notify")
 @pytest.mark.slow
 @pytest.mark.timing
 def test_notify_timeout_0(conn_cls, conn, dsn):
@@ -152,6 +156,7 @@ def test_notify_timeout_0(conn_cls, conn, dsn):
     assert len(ns) == 1
 
 
+@pytest.mark.pgbouncer_skip("notify")
 @pytest.mark.slow
 @pytest.mark.timing
 def test_stop_after(conn_cls, conn, dsn):
@@ -180,6 +185,7 @@ def test_stop_after(conn_cls, conn, dsn):
     assert ns[0].payload == "3"
 
 
+@pytest.mark.pgbouncer_skip("notify")
 @pytest.mark.timing
 def test_stop_after_batch(conn_cls, conn, dsn):
     conn.set_autocommit(True)
@@ -246,6 +252,7 @@ def test_notifies_close(conn):
     assert dt < 0.5
 
 
+@pytest.mark.pgbouncer_skip("notify")
 @pytest.mark.slow
 @skip_free_threaded("warnings are context-local in the free-threaded build >= 3.14")
 def test_generator_and_handler(conn, conn_cls, dsn, recwarn):
@@ -290,6 +297,7 @@ def test_generator_and_handler(conn, conn_cls, dsn, recwarn):
     assert "notifies()" in msg
 
 
+@pytest.mark.pgbouncer_skip("notify")
 @pytest.mark.parametrize("query_between", [True, False])
 def test_first_notify_not_lost(conn, conn_cls, dsn, query_between):
     conn.set_autocommit(True)
@@ -307,6 +315,7 @@ def test_first_notify_not_lost(conn, conn_cls, dsn, query_between):
     assert n
 
 
+@pytest.mark.pgbouncer_skip("notify")
 @pytest.mark.slow
 @pytest.mark.timing
 @pytest.mark.parametrize("sleep_on", ["server", "client"])

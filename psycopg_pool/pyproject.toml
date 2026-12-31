@@ -59,7 +59,7 @@ test = [
     "anyio >= 4.0",
     "mypy >= 2.1.0",
     "pproxy >= 2.7",
-    "pytest >= 6.2.5",
+    "pytest >= 7.0",
     "pytest-cov >= 3.0",
     "pytest-randomly >= 3.5",
 ]

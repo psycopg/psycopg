@@ -737,6 +737,7 @@ async def test_debug_deadlock(pool_cls, dsn):
         logger.setLevel(old_level)
 
 
+@pytest.mark.pgbouncer_skip("backend pid")
 @pytest.mark.crdb_skip("pg_terminate_backend")
 @pytest.mark.parametrize("autocommit", [True, False])
 async def test_check_connection(pool_cls, aconn_cls, dsn, autocommit):

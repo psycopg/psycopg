@@ -98,3 +98,27 @@ And use the following connection string to run the tests::
 
     export PSYCOPG_TEST_DSN="host=localhost port=26257 user=root dbname=defaultdb"
     pytest ...
+
+
+Testing with PgBouncer
+----------------------
+
+You can run PgBouncer in a docker container, in front of a PostgreSQL server on
+port 5432 with user ``postgres`` and password ``password``, using the same
+configuration used in the CI (see `the image`__ for the versions available)::
+
+    docker run --rm -d --name pgbouncer --network host \
+        -v "$PWD/tools/ci/pgbouncer:/etc/pgbouncer:ro" \
+        edoburu/pgbouncer:v1.26.2-p0
+
+.. __: https://hub.docker.com/r/edoburu/pgbouncer/tags
+
+And use the following connection string to run the tests::
+
+    export PSYCOPG_TEST_DSN="host=127.0.0.1 port=6432 user=postgres password=password"
+    pytest ...
+
+The tests which can't work in transaction pooling mode are marked with
+``pgbouncer_skip``. A few tests use the databases ``session_mode``,
+``transaction_mode``, ``statement_mode``, defined in the configuration, and change
+the PgBouncer settings from its admin console.

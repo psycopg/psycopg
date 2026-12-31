@@ -239,6 +239,7 @@ def test_normalize_encoding(conn, enc, out, codec):
     assert conn.info.encoding == codec
 
 
+@pytest.mark.pgbouncer_skip("parameter status")
 @pytest.mark.parametrize(
     "enc, out, codec",
     [

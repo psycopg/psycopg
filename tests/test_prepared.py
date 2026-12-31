@@ -13,17 +13,66 @@ from operator import itemgetter
 
 import pytest
 
+from psycopg import errors as e
 from psycopg import pq
 from psycopg.rows import namedtuple_row
 from psycopg.pq._debug import PGconnDebug
+from psycopg._preparing import PrepareManager
 
 
-@pytest.mark.parametrize("value", [None, 0, 3])
+@pytest.mark.parametrize("value", [None, 0, 3, 5])
 def test_prepare_threshold_init(conn_cls, dsn, value):
     with conn_cls.connect(dsn, prepare_threshold=value) as conn:
         assert conn.prepare_threshold == value
 
 
+@pytest.mark.parametrize("value, exctype", [(-2, ValueError), ("5", TypeError)])
+def test_prepare_threshold_bad(conn_cls, dsn, value, exctype):
+    with pytest.raises(exctype):
+        conn_cls.connect(dsn, prepare_threshold=value)
+
+
+def test_prepare_threshold_default(conn_cls, dsn):
+    with conn_cls.connect(dsn) as conn:
+        # The database under test might be behind a PgBouncer
+        want = PrepareManager.get_threshold(
+            PrepareManager.DEFAULT_THRESHOLD, conn.pgconn
+        )
+        assert conn.prepare_threshold == want
+
+
+@pytest.mark.parametrize("max_prepared", [0, 200])
+@pytest.mark.parametrize("pool_mode", ["session", "transaction", "statement"])
+def test_prepare_threshold_pgbouncer(conn_cls, pgbouncer, pool_mode, max_prepared):
+    if not (max_prepared or pgbouncer.reports_settings):
+        pytest.skip("PgBouncer doesn't report its settings before 1.26")
+
+    pgbouncer.change_setting("max_prepared_statements", max_prepared)
+    dsn = pgbouncer.get_dsn(pool_mode)
+
+    with conn_cls.connect(dsn, autocommit=True) as conn:
+        got = conn.prepare_threshold
+
+    # Check what happens if several clients prepare statements anyway.
+    conns = [
+        conn_cls.connect(dsn, autocommit=True, prepare_threshold=0) for i in range(3)
+    ]
+    try:
+        for i, conn in enumerate(conns):
+            conn.execute(f"select %s::int + {i}", [1])
+    except (e.DuplicatePreparedStatement, e.InvalidSqlStatementName):
+        works = False
+    else:
+        works = True
+    finally:
+        for conn in conns:
+            conn.close()
+
+    # Prepared statements must be disabled only if they don't work.
+    assert got == (5 if works else None)
+
+
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_dont_prepare(conn):
     cur = conn.cursor()
     for i in range(10):
@@ -33,6 +82,7 @@ def test_dont_prepare(conn):
     assert len(stmts) == 0
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_do_prepare(conn):
     cur = conn.cursor()
     cur.execute("select %s::int", [10], prepare=True)
@@ -40,6 +90,7 @@ def test_do_prepare(conn):
     assert len(stmts) == 1
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_auto_prepare(conn):
     res = []
     for i in range(10):
@@ -50,6 +101,7 @@ def test_auto_prepare(conn):
     assert res == [0] * 5 + [1] * 5
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_dont_prepare_conn(conn):
     for i in range(10):
         conn.execute("select %s::int", [i], prepare=False)
@@ -58,12 +110,14 @@ def test_dont_prepare_conn(conn):
     assert len(stmts) == 0
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_do_prepare_conn(conn):
     conn.execute("select %s::int", [10], prepare=True)
     stmts = get_prepared_statements(conn)
     assert len(stmts) == 1
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_auto_prepare_conn(conn):
     res = []
     for i in range(10):
@@ -74,6 +128,7 @@ def test_auto_prepare_conn(conn):
     assert res == [0] * 5 + [1] * 5
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_prepare_disable(conn):
     conn.prepare_threshold = None
     res = []
@@ -87,6 +142,7 @@ def test_prepare_disable(conn):
     assert not conn._prepared._counts
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_no_prepare_multi(conn):
     res = []
     for i in range(10):
@@ -97,6 +153,7 @@ def test_no_prepare_multi(conn):
     assert res == [0] * 10
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_no_prepare_multi_with_drop(conn):
     conn.execute("select 1", prepare=True)
 
@@ -107,6 +164,7 @@ def test_no_prepare_multi_with_drop(conn):
     assert len(stmts) == 0
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_no_prepare_error(conn):
     conn.set_autocommit(True)
     for i in range(10):
@@ -117,6 +175,7 @@ def test_no_prepare_error(conn):
     assert len(stmts) == 0
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 @pytest.mark.parametrize("threshold", [0, 5])
 def test_deallocate_empty_query(conn, threshold):
     conn.prepare_threshold = threshold
@@ -129,6 +188,7 @@ def test_deallocate_empty_query(conn, threshold):
     assert len(stmts) == 0
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_deallocate_failed_execution(conn):
     conn.set_autocommit(True)
     conn.prepare_threshold = 0
@@ -144,6 +204,7 @@ def test_deallocate_failed_execution(conn):
     assert len(stmts) == 0
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_deallocate_failed_execution_threshold(conn):
     # A counted query failing when it crosses the threshold is deallocated
     # and its count starts again, as it happens with prepare=True.
@@ -167,6 +228,7 @@ def test_deallocate_failed_execution_threshold(conn):
     assert res == [0, 0, 1]
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_deallocate_failed_execution_rollback(conn):
     conn.prepare_threshold = 0
     with pytest.raises(conn.DataError):
@@ -178,6 +240,7 @@ def test_deallocate_failed_execution_rollback(conn):
     assert len(stmts) == 0
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 @pytest.mark.parametrize(
     "query",
     [
@@ -198,6 +261,7 @@ def test_misc_statement(conn, query):
     assert len(stmts) == 1
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_params_types(conn):
     conn.execute(
         "select %s, %s, %s", [dt.date(2020, 12, 10), 42, Decimal(42)], prepare=True
@@ -207,6 +271,7 @@ def test_params_types(conn):
     assert want == [["date", "smallint", "numeric"]]
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_evict_lru(conn):
     conn.prepared_max = 5
     for i in range(10):
@@ -223,6 +288,7 @@ def test_evict_lru(conn):
     assert stmts[0].statement == "select 'a'"
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_evict_lru_deallocate(conn):
     conn.prepared_max = 5
     conn.prepare_threshold = 0
@@ -241,6 +307,7 @@ def test_evict_lru_deallocate(conn):
     assert got == [f"select {i}" for i in ["'a'", 6, 7, 8, 9]]
 
 
+@pytest.mark.pgbouncer_skip("prepare")
 @pytest.mark.skipif(pq.__impl__ != "python", reason="Python-only debug conn")
 def test_deallocate_or_close(conn, caplog):
     conn.pgconn = PGconnDebug(conn.pgconn)
@@ -280,6 +347,7 @@ def test_prepared_max_none(conn):
     assert conn._prepared.prepared_max == 24
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_different_types(conn):
     conn.prepare_threshold = 0
     conn.execute("select %s", [None])
@@ -294,6 +362,7 @@ def test_different_types(conn):
     assert got == [["text"], ["date"], ["smallint"]]
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_untyped_json(conn):
     conn.prepare_threshold = 1
     conn.execute("create table testjson(data jsonb)")
@@ -305,6 +374,7 @@ def test_untyped_json(conn):
     assert got == [["jsonb"]]
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 @pytest.mark.parametrize(
     "pipeline", [False, pytest.param(True, marks=pytest.mark.pipeline)]
 )
@@ -333,6 +403,7 @@ def test_clear_close(conn, nstmts, pipeline):
     conn.execute("select 0", prepare=True)
 
 
+@pytest.mark.pgbouncer_skip("prepare")
 @pytest.mark.skipif(pq.__impl__ != "python", reason="Python-only debug conn")
 def test_clear_no_deallocate(conn, caplog):
     conn.pgconn = PGconnDebug(conn.pgconn)
@@ -352,6 +423,7 @@ def test_clear_no_deallocate(conn, caplog):
         assert any(("DEALLOCATE ALL" in msg for msg in msgs))
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_change_type_execute(conn):
     conn.prepare_threshold = 0
     for i in range(3):
@@ -364,6 +436,7 @@ def test_change_type_execute(conn):
         conn.rollback()
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_change_type_executemany(conn):
     for i in range(3):
         conn.execute("CREATE TYPE prepenum AS ENUM ('foo', 'bar', 'baz')")
@@ -375,6 +448,7 @@ def test_change_type_executemany(conn):
         conn.rollback()
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 @pytest.mark.crdb("skip", reason="can't re-create a type")
 def test_change_type(conn):
     conn.prepare_threshold = 0
@@ -397,6 +471,7 @@ def test_change_type(conn):
     assert len(stmts) == 3
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_change_type_savepoint(conn):
     conn.prepare_threshold = 0
     with conn.transaction():
@@ -412,6 +487,7 @@ def test_change_type_savepoint(conn):
                     raise ZeroDivisionError()
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_alter_table_clears_state(conn):
     conn.prepare_threshold = 0
     conn.execute("DROP TABLE IF EXISTS testalter")
@@ -425,6 +501,7 @@ def test_alter_table_clears_state(conn):
     assert list(map(itemgetter(1), cur.fetchall())) == ["foo", "bar"]
 
 
+@pytest.mark.pgbouncer_skip("prepare")
 @pytest.mark.parametrize("stmt", ["DEALLOCATE ALL", "DISCARD ALL"])
 def test_discarding_statements(conn, stmt):
     conn.set_autocommit(True)
@@ -438,6 +515,7 @@ def test_discarding_statements(conn, stmt):
     conn.execute("INSERT INTO testdisc (data) values (%s)", ["bar"])
 
 
+@pytest.mark.pgbouncer_skip("prepare")
 @pytest.mark.parametrize("stmt", ["DEALLOCATE ALL", "DISCARD ALL"])
 @pytest.mark.parametrize("prepare", [None, True, False])
 def test_discarding_statements_repeated(conn, stmt, prepare):
@@ -452,6 +530,7 @@ def test_discarding_statements_repeated(conn, stmt, prepare):
         assert conn._prepared._names
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_rollback_to_savepoint_repeated(conn):
     conn.prepare_threshold = 5
     conn.execute("SAVEPOINT sp")
@@ -462,6 +541,7 @@ def test_rollback_to_savepoint_repeated(conn):
         assert conn._prepared._names
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 @pytest.mark.parametrize("stmt", ["DISCARD SEQUENCES", "DEALLOCATE foo"])
 def test_non_discarding_statements(conn, stmt):
     conn.set_autocommit(True)
@@ -474,6 +554,37 @@ def test_non_discarding_statements(conn, stmt):
     conn.execute(stmt)
     assert conn._prepared._names
     conn.execute("INSERT INTO testdisc (data) values (%s)", ["bar"])
+
+
+@pytest.mark.parametrize("max_prepared", [0, 200])
+def test_many_clients(conn_cls, pgbouncer, max_prepared):
+    # The clients of PgBouncer share the server processes: the statements
+    # prepared by a client must not clash with the others.
+    if not (max_prepared or pgbouncer.reports_settings):
+        pytest.skip("PgBouncer doesn't report its settings before 1.26")
+
+    pgbouncer.change_setting("max_prepared_statements", max_prepared)
+    dsn = pgbouncer.get_dsn("transaction")
+    conns = [conn_cls.connect(dsn, autocommit=True) for i in range(5)]
+    try:
+        for i in range(10):
+            for j, conn in enumerate(conns):
+                # Every client gives the same name to a different statement.
+                cur = conn.execute(f"select %s::int + {j}", [i])
+                assert cur.fetchone() == (i + j,)
+
+        for j, conn in enumerate(conns):
+            cur = conn.cursor()
+            cur.executemany(f"select %s::int * {j}", [(1,), (2,)], returning=True)
+            assert cur.fetchone() == (j,)
+            # Close the statements prepared, and prepare them again.
+            conn.prepared_max = 0
+            for i in range(10):
+                cur = conn.execute(f"select %s::int - {j}", [i])
+                assert cur.fetchone() == (i - j,)
+    finally:
+        for conn in conns:
+            conn.close()
 
 
 def get_prepared_statements(conn):

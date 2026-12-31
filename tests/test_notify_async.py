@@ -13,6 +13,7 @@ from .acompat import AEvent, alist, asleep, gather, spawn
 pytestmark = pytest.mark.crdb_skip("notify")
 
 
+@pytest.mark.pgbouncer_skip("notify")
 async def test_notify_handlers(aconn):
     nots1 = []
     nots2 = []
@@ -52,6 +53,7 @@ async def test_notify_handlers(aconn):
         aconn.remove_notify_handler(cb1)
 
 
+@pytest.mark.pgbouncer_skip("notify")
 @pytest.mark.slow
 @pytest.mark.timing
 async def test_notify(aconn_cls, aconn, dsn):
@@ -107,6 +109,7 @@ async def test_no_notify_timeout(aconn):
     assert 0.5 <= dt < 0.75
 
 
+@pytest.mark.pgbouncer_skip("notify")
 @pytest.mark.slow
 @pytest.mark.timing
 async def test_notify_timeout(aconn_cls, aconn, dsn):
@@ -132,6 +135,7 @@ async def test_notify_timeout(aconn_cls, aconn, dsn):
     assert times[2] - times[1] == pytest.approx(0.25, 0.1)
 
 
+@pytest.mark.pgbouncer_skip("notify")
 @pytest.mark.slow
 @pytest.mark.timing
 async def test_notify_timeout_0(aconn_cls, aconn, dsn):
@@ -149,6 +153,7 @@ async def test_notify_timeout_0(aconn_cls, aconn, dsn):
     assert len(ns) == 1
 
 
+@pytest.mark.pgbouncer_skip("notify")
 @pytest.mark.slow
 @pytest.mark.timing
 async def test_stop_after(aconn_cls, aconn, dsn):
@@ -177,6 +182,7 @@ async def test_stop_after(aconn_cls, aconn, dsn):
     assert ns[0].payload == "3"
 
 
+@pytest.mark.pgbouncer_skip("notify")
 @pytest.mark.timing
 async def test_stop_after_batch(aconn_cls, aconn, dsn):
     await aconn.set_autocommit(True)
@@ -241,6 +247,7 @@ async def test_notifies_close(aconn):
     assert dt < 0.5
 
 
+@pytest.mark.pgbouncer_skip("notify")
 @pytest.mark.slow
 @skip_free_threaded("warnings are context-local in the free-threaded build >= 3.14")
 async def test_generator_and_handler(aconn, aconn_cls, dsn, recwarn):
@@ -286,6 +293,7 @@ async def test_generator_and_handler(aconn, aconn_cls, dsn, recwarn):
     assert "notifies()" in msg
 
 
+@pytest.mark.pgbouncer_skip("notify")
 @pytest.mark.parametrize("query_between", [True, False])
 async def test_first_notify_not_lost(aconn, aconn_cls, dsn, query_between):
     await aconn.set_autocommit(True)
@@ -303,6 +311,7 @@ async def test_first_notify_not_lost(aconn, aconn_cls, dsn, query_between):
     assert n
 
 
+@pytest.mark.pgbouncer_skip("notify")
 @pytest.mark.slow
 @pytest.mark.timing
 @pytest.mark.parametrize("sleep_on", ["server", "client"])

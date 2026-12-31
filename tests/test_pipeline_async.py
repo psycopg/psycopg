@@ -417,6 +417,7 @@ async def test_executemany_trace(aconn, trace):
     assert len([i for i in items if i.type == "Sync"]) == 1
 
 
+@pytest.mark.pgbouncer_skip("temp tables")
 @pytest.mark.crdb("skip", reason="temp tables")
 async def test_executemany_trace_returning(aconn, trace):
     await aconn.set_autocommit(True)
@@ -440,6 +441,7 @@ async def test_executemany_trace_returning(aconn, trace):
     assert len([i for i in items if i.type == "Sync"]) == 1
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 async def test_prepared(aconn):
     await aconn.set_autocommit(True)
     async with aconn.pipeline():
@@ -455,6 +457,7 @@ async def test_prepared(aconn):
         assert r == 1
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 async def test_auto_prepare(aconn):
     aconn.prepared_threshold = 5
     async with aconn.pipeline():
@@ -471,6 +474,7 @@ async def test_auto_prepare(aconn):
     assert res == [0] * 5 + [1] * 5
 
 
+@pytest.mark.pgbouncer_skip("prepare")
 async def test_prepare_error(aconn):
     """Regression test for GH issue #585.
 
@@ -487,6 +491,7 @@ async def test_prepare_error(aconn):
         await aconn.execute(stmt, ["bar"])
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 @pytest.mark.parametrize("query", [";", "select 1 / 0"])
 async def test_deallocate_not_cached(aconn, query):
     """
@@ -512,6 +517,7 @@ async def test_deallocate_not_cached(aconn, query):
     assert len(aconn._prepared._names) == 1
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 async def test_prepare_aborted(aconn):
     """
     Don't deallocate statements not prepared because the pipeline was aborted.
@@ -530,6 +536,7 @@ async def test_prepare_aborted(aconn):
     assert await cur.fetchone() == (0,)
 
 
+@pytest.mark.pgbouncer_skip("prepare")
 async def test_prepare_counted_query_aborted(aconn):
     """
     A query counted but not prepared yet, which crosses the prepare threshold
@@ -562,6 +569,7 @@ async def test_prepare_counted_query_aborted(aconn):
     assert await cur.fetchone() == (3,)
 
 
+@pytest.mark.pgbouncer_skip("prepare")
 @pytest.mark.parametrize("stmt", ["DEALLOCATE ALL", "DISCARD ALL"])
 async def test_discarding_statements_repeated(aconn, stmt):
     await aconn.set_autocommit(True)

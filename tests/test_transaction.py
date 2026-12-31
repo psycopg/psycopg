@@ -141,6 +141,7 @@ def test_rollback_on_exception_exit(conn):
     assert not inserted(conn)
 
 
+@pytest.mark.pgbouncer_skip("backend pid")
 @pytest.mark.crdb_skip("pg_terminate_backend")
 def test_context_inerror_rollback_no_clobber(conn_cls, conn, pipeline, dsn, caplog):
     if pipeline:

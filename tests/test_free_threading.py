@@ -310,6 +310,7 @@ def test_cancel_from_other_threads(conn, method):
             pytest.fail("connection not working anymore")
 
 
+@pytest.mark.pgbouncer_skip("notify")
 @pytest.mark.slow
 @pytest.mark.crdb_skip("notify")
 def test_notify_handlers_concurrent(conn_cls, conn, dsn):
@@ -366,6 +367,7 @@ def test_close_while_querying(conn_cls, dsn):
         assert conn.closed
 
 
+@pytest.mark.pgbouncer_skip("notify")
 @pytest.mark.slow
 @pytest.mark.crdb_skip("notify")
 def test_notifies_generator_while_querying(conn_cls, conn, dsn):
@@ -400,6 +402,7 @@ def test_notifies_generator_while_querying(conn_cls, conn, dsn):
     assert rvs[0] == list(range(nnotifies))
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 @pytest.mark.slow
 def test_prepared_statements_concurrent(conn):
     # Threads using more queries than the prepared statements cache allows:

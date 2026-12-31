@@ -108,6 +108,7 @@ t.join()
     assert out == "", out.strip().splitlines()[-1]
 
 
+@pytest.mark.pgbouncer_skip("notify")
 @pytest.mark.slow
 @pytest.mark.timing
 @pytest.mark.crdb_skip("notify")
@@ -211,6 +212,7 @@ def test_cancel_stream(conn):
     t.join()
 
 
+@pytest.mark.pgbouncer_skip("backend pid")
 @pytest.mark.crdb_skip("pg_terminate_backend")
 @pytest.mark.slow
 @pytest.mark.timing
@@ -295,6 +297,7 @@ with psycopg.connect({dsn!r}) as conn:
     assert 1 < t < 2
 
 
+@pytest.mark.pgbouncer_skip("backend pid")
 @pytest.mark.slow
 @pytest.mark.subprocess
 @pytest.mark.crdb("skip")
@@ -370,6 +373,7 @@ with psycopg.connect({dsn!r}, application_name={appname!r}) as conn:
     assert t1 - t0 < 1.0
 
 
+@pytest.mark.pgbouncer_skip("backend pid")
 @pytest.mark.slow
 @pytest.mark.subprocess
 @pytest.mark.crdb("skip")
@@ -520,6 +524,7 @@ if __name__ == '__main__':
     assert out.decode().rstrip() == "[1, 1]"
 
 
+@pytest.mark.pgbouncer_skip("backend pid")
 @pytest.mark.slow
 @pytest.mark.crdb("skip")
 @pytest.mark.skipif(

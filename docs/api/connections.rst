@@ -43,7 +43,8 @@ The `!Connection` class
         :param cursor_factory: Initial value for the `cursor_factory` attribute
             of the connection (new in Psycopg 3.1).
         :param prepare_threshold: Initial value for the `prepare_threshold`
-            attribute of the connection (new in Psycopg 3.1).
+            attribute of the connection (new in Psycopg 3.1). By default,
+            choose the value suitable for the server.
 
         More specialized use:
 
@@ -67,6 +68,11 @@ The `!Connection` class
 
         .. versionchanged:: 3.1
             added `!prepare_threshold` and `!cursor_factory` parameters.
+
+        .. versionchanged:: 3.4
+            by default, try to identify the servers which don't support prepared
+            statements and don't use them there. PgBouncer can be
+            identified from version 1.26: see :ref:`pgbouncer`.
 
     .. attribute:: adapters
 
@@ -286,6 +292,9 @@ The `!Connection` class
 
         See :ref:`prepared-statements` for details.
 
+        .. versionchanged:: 3.4
+            the default is `!None` on the servers identified as not supporting
+            prepared statements (PgBouncer from version 1.26).
 
     .. autoattribute:: prepared_max
 

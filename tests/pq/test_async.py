@@ -158,6 +158,7 @@ def test_send_prepare(pgconn):
         pgconn.send_query_prepared(b"prep", [b"3", b"5"])
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_send_prepare_types(pgconn):
     pgconn.send_prepare(b"prep", b"select $1 + $2", [23, 23])
     (res,) = execute_wait(pgconn)
@@ -197,6 +198,7 @@ def test_send_prepared_binary_out(pgconn, fmt, out):
     assert res.get_value(0, 0) == out
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 def test_send_describe_prepared(pgconn):
     pgconn.send_prepare(b"prep", b"select $1::int8 + $2::int8 as fld")
     (res,) = execute_wait(pgconn)
@@ -214,6 +216,7 @@ def test_send_describe_prepared(pgconn):
         pgconn.send_describe_prepared(b"prep")
 
 
+@pytest.mark.pgbouncer_skip("prepared statements")
 @pytest.mark.libpq(">= 17")
 def test_send_close_prepared(pgconn):
     pgconn.send_prepare(b"prep", b"select $1::int8 + $2::int8 as fld")

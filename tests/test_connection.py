@@ -222,6 +222,7 @@ def test_close_in_copy_block(conn, caplog, monkeypatch):
     assert "still in use" in caplog.records[-1].message
 
 
+@pytest.mark.pgbouncer_skip("backend pid")
 @pytest.mark.crdb_skip("pg_terminate_backend")
 def test_broken(conn):
     with pytest.raises(psycopg.OperationalError):
@@ -322,6 +323,7 @@ def test_context_close(conn):
         conn.close()
 
 
+@pytest.mark.pgbouncer_skip("backend pid")
 @pytest.mark.crdb_skip("pg_terminate_backend")
 def test_context_inerror_rollback_no_clobber(conn_cls, conn, dsn, caplog):
     caplog.set_level(logging.WARNING, logger="psycopg")
@@ -457,6 +459,28 @@ def test_auto_transaction_fail(conn):
     cur.execute("select * from foo")
     assert cur.fetchone() is None
     assert conn.pgconn.transaction_status == pq.TransactionStatus.INTRANS
+
+
+def test_statement_mode(conn_cls, pgbouncer):
+    dsn = pgbouncer.get_dsn("statement")
+    # PgBouncer refuses to start a transaction: the query is not even sent.
+    with conn_cls.connect(dsn) as conn:
+        with pytest.raises(e.OperationalError, match="statement pooling mode"):
+            conn.execute("select 1")
+        assert conn.closed
+
+
+def test_statement_mode_autocommit(conn_cls, pgbouncer):
+    dsn = pgbouncer.get_dsn("statement")
+    with conn_cls.connect(dsn, autocommit=True) as conn:
+        cur = conn.execute("select 1")
+        assert cur.fetchone() == (1,)
+
+    # It must be possible to connect and set autocommit later.
+    with conn_cls.connect(dsn) as conn:
+        conn.set_autocommit(True)
+        cur = conn.execute("select 1")
+        assert cur.fetchone() == (1,)
 
 
 def test_autocommit(conn):
@@ -634,6 +658,7 @@ def test_notice_handlers(conn, caplog):
         conn.remove_notice_handler(cb1)
 
 
+@pytest.mark.pgbouncer_skip("startup options")
 @pytest.mark.crdb("skip", reason="no debug messages on connection")
 def test_notice_handler_connecting(conn_cls, dsn):
     # At this level the server sends messages before the connection is ready.
@@ -773,6 +798,7 @@ def test_set_transaction_param_implicit(conn, param, autocommit):
         conn.rollback()
 
 
+@pytest.mark.pgbouncer_skip("session settings")
 @pytest.mark.parametrize("param", tx_params_isolation)
 def test_set_transaction_param_reset(conn, param):
     conn.execute(
@@ -1207,6 +1233,7 @@ def test_resolve_hostaddr_conn(conn_cls, monkeypatch, fake_resolve):
     assert conninfo_to_dict(got) == {"host": "foo.com", "hostaddr": "1.1.1.1"}
 
 
+@pytest.mark.pgbouncer_skip("backend pid")
 @pytest.mark.crdb_skip("pg_terminate_backend")
 def test_right_exception_on_server_disconnect(conn):
     # `wait` implementations that are not responsive enough will cause this to fail.
