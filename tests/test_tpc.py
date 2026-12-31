@@ -225,7 +225,9 @@ class TestTPC:
 
     # 199 is PostgreSQL's limit in transaction id length
 
-    @pytest.mark.parametrize("tid", ["", "hello, world!", "x" * 199])
+    @pytest.mark.parametrize(
+        "tid", ["", "hello, world!", "x" * 199, "01_Zw==_Yg==", "1_Zw==_Yg==!"]
+    )
     def test_unparsed_roundtrip(self, conn_cls, conn, dsn, tpc, tid):
         conn.tpc_begin(tid)
         conn.tpc_prepare()

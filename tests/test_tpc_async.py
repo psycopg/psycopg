@@ -227,7 +227,9 @@ class TestTPC:
         assert xid.bqual == bqual
 
     # 199 is PostgreSQL's limit in transaction id length
-    @pytest.mark.parametrize("tid", ["", "hello, world!", "x" * 199])
+    @pytest.mark.parametrize(
+        "tid", ["", "hello, world!", "x" * 199, "01_Zw==_Yg==", "1_Zw==_Yg==!"]
+    )
     async def test_unparsed_roundtrip(self, aconn_cls, aconn, dsn, tpc, tid):
         await aconn.tpc_begin(tid)
         await aconn.tpc_prepare()

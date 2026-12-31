@@ -58,7 +58,10 @@ class Xid:
         format_id = int(m.group(1))
         gtrid = b64decode(m.group(2)).decode()
         bqual = b64decode(m.group(3)).decode()
-        return cls.from_parts(format_id, gtrid, bqual)
+        xid = cls.from_parts(format_id, gtrid, bqual)
+        if str(xid) != s:
+            raise ValueError("non-canonical Xid format")
+        return xid
 
     @classmethod
     def from_parts(cls, format_id: int | None, gtrid: str, bqual: str | None) -> Xid:
