@@ -66,6 +66,9 @@ Psycopg 3.3.12 (unreleased)
 - Don't send an unneeded Flush message at the end of a :ref:`pipeline
   <pipeline-mode>` and of `~Cursor.executemany()`. After it, RDS Proxy didn't
   release the connection until the next query (:ticket:`#1105`).
+- Fix `~Connection.tpc_rollback()` after a failed `~Connection.tpc_prepare()`.
+  Previously it raised an error and left the connection unusable
+  (:ticket:`#1610`).
 
 
 Current release

@@ -20,6 +20,24 @@ def test_tpc_disabled(conn, pipeline):
     with pytest.raises(psycopg.NotSupportedError):
         conn.tpc_prepare()
 
+    conn.tpc_rollback()
+    conn.execute("select 1")
+    conn.commit()
+
+
+@pytest.fixture
+def deferred_fk(svcconn):
+    """A table whose foreign key is only checked by commit or prepare."""
+    svcconn.execute("drop table if exists test_tpc_fk")
+    svcconn.execute("""
+        create table test_tpc_fk (
+            id int primary key,
+            parent int default -1
+                references test_tpc_fk deferrable initially deferred)
+        """)
+    yield
+    svcconn.execute("drop table test_tpc_fk")
+
 
 class TestTPC:
 
@@ -125,6 +143,71 @@ class TestTPC:
         assert conn.info.transaction_status == TransactionStatus.IDLE
         assert tpc.count_xacts() == 0
         assert tpc.count_test_records() == 0
+
+    def test_tpc_rollback_failed_prepare(self, conn, tpc, deferred_fk):
+        conn.tpc_begin("failed-prepare")
+        conn.execute("insert into test_tpc_fk values (42)")
+        with pytest.raises(psycopg.errors.ForeignKeyViolation):
+            conn.tpc_prepare()
+        assert conn.info.transaction_status == TransactionStatus.IDLE
+        assert tpc.count_xacts() == 0
+
+        conn.tpc_rollback()
+
+        # The connection can be used again
+        conn.execute("insert into test_tpc values ('after')")
+        conn.commit()
+        assert tpc.count_test_records() == 1
+
+    def test_tpc_rollback_failed_prepare_pipeline(
+        self, conn, tpc, deferred_fk, pipeline
+    ):
+        conn.tpc_begin("failed-prepare")
+        conn.execute("insert into test_tpc_fk values (42)")
+        with pytest.raises(psycopg.errors.ForeignKeyViolation):
+            conn.tpc_prepare()
+
+        conn.tpc_rollback()
+        conn.execute("insert into test_tpc values ('after')")
+        conn.commit()
+        assert tpc.count_test_records() == 1
+
+    @pytest.mark.parametrize("method", ["tpc_prepare", "tpc_commit"])
+    def test_tpc_failed_prepare_only_rollback(self, conn, tpc, deferred_fk, method):
+        conn.tpc_begin("failed-prepare")
+        conn.execute("insert into test_tpc_fk values (42)")
+        with pytest.raises(psycopg.errors.ForeignKeyViolation):
+            conn.tpc_prepare()
+
+        # The transaction is gone: don't pretend that it succeeded...
+        with pytest.raises(psycopg.ProgrammingError):
+            getattr(conn, method)()
+
+        # ...not even if a new one was started
+        conn.execute("insert into test_tpc values ('after')")
+        with pytest.raises(psycopg.ProgrammingError, match="has failed"):
+            getattr(conn, method)()
+
+        conn.tpc_rollback()
+        assert conn.info.transaction_status == TransactionStatus.IDLE
+        assert tpc.count_xacts() == 0
+        assert tpc.count_test_records() == 0
+
+    def test_tpc_rollback_duplicate_xid(self, conn_cls, conn, dsn, tpc):
+        with conn_cls.connect(dsn) as aconn2:
+            aconn2.tpc_begin("dup")
+            aconn2.execute("insert into test_tpc values ('other')")
+            aconn2.tpc_prepare()
+
+            conn.tpc_begin("dup")
+            with pytest.raises(psycopg.errors.DuplicateObject):
+                conn.tpc_prepare()
+            conn.tpc_rollback()
+
+            # The transaction prepared by the other connection is still there
+            assert tpc.count_xacts() == 1
+            aconn2.tpc_commit()
+        assert tpc.count_test_records() == 1
 
     def test_tpc_rollback_recovered(self, conn_cls, conn, dsn, tpc):
         xid = conn.xid(1, "gtrid", "bqual")
