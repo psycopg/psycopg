@@ -26,7 +26,6 @@ from ._enums import IsolationLevel
 from ._compat import TypeVar
 from .pq.misc import connection_summary
 from ._preparing import PrepareManager
-from ._capabilities import capabilities
 from ._pipeline_base import BasePipeline
 from ._connection_info import ConnectionInfo
 
@@ -51,8 +50,6 @@ FATAL_ERROR = pq.ExecStatus.FATAL_ERROR
 
 IDLE = pq.TransactionStatus.IDLE
 INTRANS = pq.TransactionStatus.INTRANS
-
-_HAS_SEND_CLOSE = capabilities.has_send_close_prepared()
 
 logger = logging.getLogger("psycopg")
 
@@ -502,32 +499,59 @@ class BaseConnection(Generic[Row]):
 
     def _deallocate(self, name: bytes | None) -> PQGen[None]:
         """
-        Deallocate one, or all, prepared statements in the session.
+        Deallocate one, or all, prepared statements in the session, using SQL.
 
         ``name == None`` stands for DEALLOCATE ALL.
 
-        If possible, use protocol-level commands; otherwise use SQL statements.
-
-        Note that PgBouncer doesn't support DEALLOCATE name, but it supports
-        protocol-level Close from 1.21 and DEALLOCATE ALL from 1.22.
+        Only used if the libpq doesn't support closing the statements at
+        protocol level: see `_close_prepared()`.
         """
-        if name is None or not _HAS_SEND_CLOSE:
-            stmt = b"DEALLOCATE " + name if name is not None else b"DEALLOCATE ALL"
-            yield from self._exec_command(stmt)
-            return
+        stmt = b"DEALLOCATE " + name if name is not None else b"DEALLOCATE ALL"
+        yield from self._exec_command(stmt)
 
+    def _close_prepared(self, names: list[bytes]) -> PQGen[None]:
+        """
+        Close prepared statements using protocol-level commands (libpq >= 17).
+
+        Prefer them to the SQL statements because the connection poolers can
+        track them: PgBouncer doesn't support DEALLOCATE name, RDS Proxy pins
+        the session on any DEALLOCATE. Closing a statement which doesn't exist
+        is not an error.
+        """
         self._check_connection_ok()
 
         if self._pipeline:
-            cmd = partial(self.pgconn.send_close_prepared, name)
-            self._pipeline.command_queue.append(cmd)
-            self._pipeline.result_queue.append(None)
+            for name in names:
+                cmd = partial(self.pgconn.send_close_prepared, name)
+                self._pipeline.command_queue.append(cmd)
+                self._pipeline.result_queue.append(None)
             return
 
-        self.pgconn.send_close_prepared(name)
+        if len(names) == 1:
+            self.pgconn.send_close_prepared(names[0])
+            self._check_closed((yield from generators.execute(self.pgconn)))
+            return
 
-        if not (results := (yield from generators.execute(self.pgconn))):
-            raise e.InternalError("no result from deallocate command")
+        # Use the pipeline mode to close all the statements in one roundtrip.
+        self.pgconn.enter_pipeline_mode()
+        for name in names:
+            self.pgconn.send_close_prepared(name)
+        self.pgconn.pipeline_sync()
+        yield from generators.send(self.pgconn)
+
+        # Fetch everything, including the sync, before reporting an error.
+        fetched = []
+        for _ in names:
+            fetched.append((yield from generators.fetch_many(self.pgconn)))
+        yield from generators.fetch_many(self.pgconn)
+        self.pgconn.exit_pipeline_mode()
+
+        for results in fetched:
+            self._check_closed(results)
+
+    def _check_closed(self, results: list[PGresult]) -> None:
+        if not results:
+            raise e.InternalError("no result from close command")
 
         result = results[-1]
         if result.status != COMMAND_OK:
@@ -536,7 +560,7 @@ class BaseConnection(Generic[Row]):
             else:
                 raise e.InterfaceError(
                     f"unexpected result {pq.ExecStatus(result.status).name}"
-                    " from sending closing prepared statement message"
+                    " from close command"
                 )
 
     def _close_interrupted(self, ex: BaseException) -> None:
