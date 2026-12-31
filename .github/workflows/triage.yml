@@ -1,0 +1,90 @@
+name: Triage commands
+
+on:
+  issue_comment:
+    types: [created]
+  push:
+    branches: [master]
+
+permissions:
+  issues: write
+  pull-requests: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  REPO: ${{ github.repository }}
+  POLICY: https://github.com/${{ github.repository }}/blob/master/CONTRIBUTING.md#policy-on-automated-and-low-effort-submissions
+  CONTACT: "[info@psycopg.org](mailto:info@psycopg.org?subject=SBOM)"
+
+jobs:
+  # Maintainer commands, written as the first word of a comment:
+  #   /slop   label "slop", comment, close
+  #   /qslop  label "slop" + "queue", comment, close
+  #   /sbom   comment, close
+  command:
+    if: >
+      github.event_name == 'issue_comment'
+      && contains(
+        fromJSON('["OWNER","MEMBER","COLLABORATOR"]'),
+        github.event.comment.author_association)
+      && (
+        startsWith(github.event.comment.body, '/slop')
+        || startsWith(github.event.comment.body, '/qslop')
+        || startsWith(github.event.comment.body, '/sbom'))
+    runs-on: ubuntu-latest
+    env:
+      BODY: ${{ github.event.comment.body }}
+      NUM: ${{ github.event.issue.number }}
+      COMMENT_ID: ${{ github.event.comment.id }}
+    steps:
+      - run: |
+          cmd=$(printf '%s' "$BODY" | head -n1 | awk '{print $1}')
+          issue="repos/$REPO/issues/$NUM"
+          slop_msg="This submission is closed with no immediate action, according to the [submission policy]($POLICY)."
+          sbom_msg=$(cat <<EOF
+          Thank you for your request.
+
+          SBOMs for the published wheels are available as a paid service. Each one is a CycloneDX document covering every library bundled in the wheel, with versions, source packages, licence identifiers, our patches, file hashes and the build details, prepared and checked by the maintainers. The SBOMs are licensed for internal use and may not be redistributed or published.
+
+          Psycopg is free software, maintained by a small team. If your organisation relies on it, buying an SBOM is also a way to support its development and maintenance.
+
+          If you are interested, please write to $CONTACT, saying which files you need.
+          EOF
+          )
+          case "$cmd" in
+            /slop)  labels=(slop);        msg=$slop_msg ;;
+            /qslop) labels=(slop queue);  msg=$slop_msg ;;
+            /sbom)  labels=();            msg=$sbom_msg ;;
+            *) exit 0 ;;
+          esac
+          if [ ${#labels[@]} -gt 0 ]; then
+            args=()
+            for l in "${labels[@]}"; do args+=(-f "labels[]=$l"); done
+            gh api "$issue/labels" "${args[@]}"
+          fi
+          gh api "$issue/comments" -f body="$msg"
+          gh api -X PATCH "$issue" -f state=closed -f state_reason=not_planned
+          gh api -X DELETE "repos/$REPO/issues/comments/$COMMENT_ID"
+
+  # A commit on master saying "Close #nnn" removes "queue"
+  # from ticket nnn if it is labelled slop + queue.
+  dequeue:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    env:
+      COMMITS: ${{ toJSON(github.event.commits) }}
+    steps:
+      - run: |
+          printf '%s' "$COMMITS" | jq -r '.[].message' |
+          grep -oiE '(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#[0-9]+' |
+          grep -oE '[0-9]+' | sort -u |
+          while read -r n; do
+            labels=$(gh api "repos/$REPO/issues/$n" --jq '[.labels[].name] | join(" ")') || continue
+            case " $labels " in
+              *" slop "*) ;;
+              *) continue ;;
+            esac
+            case " $labels " in
+              *" queue "*) gh api -X DELETE "repos/$REPO/issues/$n/labels/queue" ;;
+            esac
+          done
