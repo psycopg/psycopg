@@ -105,6 +105,34 @@ async def test_pipeline_nested_sync_trace(aconn, trace):
     assert len([i for i in t if i.type == "Sync"]) == 2
 
 
+@pytest.mark.parametrize("autocommit", [True, False])
+async def test_pipeline_exit_no_flush(aconn, trace, autocommit):
+    # A Flush is not needed after a Sync, and RDS Proxy doesn't release the
+    # connection if it receives one out of a transaction. See #1105.
+    await aconn.set_autocommit(autocommit)
+    t = trace.trace(aconn)
+    async with aconn.pipeline():
+        cur = await aconn.execute("select 1")
+        if not autocommit:
+            await aconn.commit()
+    assert await cur.fetchone() == (1,)
+    await aconn.close()
+    items = [i.type for i in t if i.direction == "F"]
+    assert "Sync" in items
+    assert "Flush" not in items
+
+
+async def test_executemany_no_flush(aconn, trace):
+    await aconn.set_autocommit(True)
+    t = trace.trace(aconn)
+    cur = aconn.cursor()
+    await cur.executemany("select %s::int", [(1,), (2,)])
+    await aconn.close()
+    items = [i.type for i in t if i.direction == "F"]
+    assert "Sync" in items
+    assert "Flush" not in items
+
+
 async def test_cursor_stream(aconn):
     async with aconn.pipeline(), aconn.cursor() as cur:
         with pytest.raises(psycopg.ProgrammingError):
