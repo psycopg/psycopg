@@ -1,3 +1,37 @@
+# Contributing to Psycopg
+
+Contributions are welcome. To build the code and run the tests, see the
+[Hacking](README.rst#hacking) section of the README.
+
+## Submitting a pull request
+
+- If the change is not trivial and might need a discussion, open an
+  issue first to agree on the approach.
+- A pull request fixes one thing and comes with tests.
+- The project includes some [pre-commit](https://pre-commit.com/) hooks
+  to check that the code follows the project coding conventions. Please
+  install them by running:
+
+      pre-commit install
+
+- Please follow the [conventional
+  commits](https://www.conventionalcommits.org/en/v1.0.0/) specification
+  for your commit messages.
+- A change visible to users should have an entry in `docs/news.rst`
+  (or `docs/news_pool.rst` for the pool), under the next unreleased
+  version.
+- If your change may affect the performance, for instance in the code
+  waiting for the network, the COPY, or the adaptation of the data,
+  please measure it, comparing it with the master branch:
+
+      python tests/scripts/bench_compare.py --tree base=master --tree head=. \
+          --check warn
+
+  and report the results in your pull request. Run the script with
+  `--help` for the details, for instance how to measure the C
+  implementation. The `tests/scripts/bench.yml` workflow runs the same
+  comparison on Linux, macOS and Windows.
+
 ## Policy on automated and low-effort submissions
 
 You are welcome to use any tool you like, AI included, to investigate
