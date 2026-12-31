@@ -66,7 +66,9 @@ class Proxy:
         # Make a connection string to the proxy
         cdict["host"] = self.client_host
         cdict["port"] = self.client_port
-        cdict["sslmode"] = "disable"  # not supported by the proxy
+        if cdict.get("sslmode") == "verify-full":
+            # The certificate of the server has another host name
+            cdict["sslmode"] = "verify-ca"
         self.client_dsn = conninfo.make_conninfo("", **cdict)
 
         # The running proxy process

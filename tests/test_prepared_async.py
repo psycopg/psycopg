@@ -304,6 +304,53 @@ async def test_untyped_json(aconn):
     assert got == [["jsonb"]]
 
 
+@pytest.mark.parametrize(
+    "pipeline", [False, pytest.param(True, marks=pytest.mark.pipeline)]
+)
+@pytest.mark.parametrize("nstmts", [1, 5])
+async def test_clear_close(aconn, nstmts, pipeline):
+    # Clearing the cache only affects the statements prepared by Psycopg,
+    # because DEALLOCATE pins the RDS Proxy sessions (ticket #1105).
+    await aconn.set_autocommit(True)
+    await aconn.execute("PREPARE foo AS select 1")
+
+    async with aconn.transaction(force_rollback=True):
+        for i in range(nstmts):
+            await aconn.execute(f"select {i}", prepare=True)
+        if pipeline:
+            # Clear the cache in the pipeline
+            async with aconn.pipeline():
+                await aconn.execute("savepoint sp")
+                await aconn.execute("rollback to sp")
+                await aconn.execute("select 'x'", prepare=True)
+    assert not aconn._prepared._names
+    assert aconn.pgconn.pipeline_status == pq.PipelineStatus.OFF
+
+    got = [stmt.name for stmt in await get_prepared_statements(aconn)]
+    assert got == (["foo"] if pq.__build_version__ >= 170000 else [])
+
+    await aconn.execute("select 0", prepare=True)
+
+
+@pytest.mark.skipif(pq.__impl__ != "python", reason="Python-only debug conn")
+async def test_clear_no_deallocate(aconn, caplog):
+    aconn.pgconn = PGconnDebug(aconn.pgconn)
+    caplog.set_level(logging.INFO, logger="psycopg.debug")
+
+    for i in range(3):
+        await aconn.execute(f"select {i}", prepare=True)
+    await aconn.rollback()
+
+    msgs = [rec.message for rec in caplog.records]
+    closed = [msg for msg in msgs if "PGconn.send_close_prepared" in msg]
+    if pq.__build_version__ >= 170000:
+        assert len(closed) == 3
+        assert not any("DEALLOCATE" in msg for msg in msgs)
+    else:
+        assert not closed
+        assert any("DEALLOCATE ALL" in msg for msg in msgs)
+
+
 async def test_change_type_execute(aconn):
     aconn.prepare_threshold = 0
     for i in range(3):

@@ -7,6 +7,21 @@
 ``psycopg`` release notes
 =========================
 
+Future releases
+---------------
+
+Psycopg 3.3.12 (unreleased)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- Close the prepared statements at protocol level, instead of using
+  :sql:`DEALLOCATE ALL`, after a rollback or a schema change, if the client
+  libpq is version 17 or newer. This avoids pinning the RDS Proxy sessions
+  (:ticket:`#1105`).
+- Don't send an unneeded Flush message at the end of a :ref:`pipeline
+  <pipeline-mode>` and of `~Cursor.executemany()`. After it, RDS Proxy didn't
+  release the connection until the next query (:ticket:`#1105`).
+
+
 Current release
 ---------------
 

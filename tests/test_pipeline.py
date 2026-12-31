@@ -108,6 +108,34 @@ def test_pipeline_nested_sync_trace(conn, trace):
     assert len([i for i in t if i.type == "Sync"]) == 2
 
 
+@pytest.mark.parametrize("autocommit", [True, False])
+def test_pipeline_exit_no_flush(conn, trace, autocommit):
+    # A Flush is not needed after a Sync, and RDS Proxy doesn't release the
+    # connection if it receives one out of a transaction. See #1105.
+    conn.set_autocommit(autocommit)
+    t = trace.trace(conn)
+    with conn.pipeline():
+        cur = conn.execute("select 1")
+        if not autocommit:
+            conn.commit()
+    assert cur.fetchone() == (1,)
+    conn.close()
+    items = [i.type for i in t if i.direction == "F"]
+    assert "Sync" in items
+    assert "Flush" not in items
+
+
+def test_executemany_no_flush(conn, trace):
+    conn.set_autocommit(True)
+    t = trace.trace(conn)
+    cur = conn.cursor()
+    cur.executemany("select %s::int", [(1,), (2,)])
+    conn.close()
+    items = [i.type for i in t if i.direction == "F"]
+    assert "Sync" in items
+    assert "Flush" not in items
+
+
 def test_cursor_stream(conn):
     with conn.pipeline(), conn.cursor() as cur:
         with pytest.raises(psycopg.ProgrammingError):
