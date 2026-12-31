@@ -74,7 +74,7 @@ test = [
     # Mypy >= 1.19 depends on librt, not available for PyPy.
     "mypy >= 2.1.0; implementation_name != \"pypy\"",
     "pproxy >= 2.7",
-    "pytest >= 6.2.5",
+    "pytest >= 7.0",
     "pytest-cov >= 3.0",
     "pytest-randomly >= 3.5",
 ]
