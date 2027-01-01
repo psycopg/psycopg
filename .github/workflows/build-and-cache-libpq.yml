@@ -85,7 +85,7 @@ jobs:
           key: libpq-${{ matrix.platform }}-${{ matrix.arch }}-${{ hashFiles('tools/ci/libpq.env') }}
 
       - name: Build wheels
-        uses: pypa/cibuildwheel@v4.2.0
+        uses: pypa/cibuildwheel@v4.4.0
         with:
           package-dir: psycopg_c
         env:
@@ -128,7 +128,7 @@ jobs:
           key: libpq-macos-${{ matrix.arch }}-${{ hashFiles('tools/ci/libpq.env') }}
 
       - name: Build wheels
-        uses: pypa/cibuildwheel@v4.2.0
+        uses: pypa/cibuildwheel@v4.4.0
         with:
           package-dir: psycopg_c
         env:
