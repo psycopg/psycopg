@@ -41,6 +41,9 @@ Psycopg 3.4.0 (unreleased)
 
 .. rubric:: Performance improvements
 
+- Faster parsing of the query placeholders, about 1.5x. It helps especially
+  queries too large to be cached, such as :sql:`INSERT` with many rows
+  (:ticket:`#1268`).
 - List dumping to arrays ported to C, resulting in 3 to 20x speedup
   (:ticket:`#1539`).
 - Faster dumping of big `!int` values in text format in the C implementation
