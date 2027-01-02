@@ -251,6 +251,83 @@ async def test_unmanaged_connection_configure_badstate(dsn):
             await p.unmanaged_connection()
 
 
+async def test_configure_error_closes_connection(dsn):
+    created = []
+
+    async def configure(conn):
+        created.append(conn)
+        raise RuntimeError("configure failed")
+
+    p = pool.AsyncConnectionPool(dsn, open=False, configure=configure)
+    with pytest.raises(RuntimeError, match="configure failed"):
+        await p._connect()
+
+    assert len(created) == 1
+    assert created[0].closed
+    assert created[0]._pool is None
+
+
+@skip_sync
+async def test_configure_cancelled_closes_connection(dsn):
+    from asyncio import CancelledError
+
+    created = []
+
+    async def configure(conn):
+        created.append(conn)
+        raise CancelledError()
+
+    p = pool.AsyncConnectionPool(dsn, open=False, configure=configure)
+    with pytest.raises(CancelledError):
+        await p._connect()
+
+    assert len(created) == 1
+    assert created[0].closed
+    assert created[0]._pool is None
+
+
+async def test_configure_badstate_closes_connection(dsn):
+    created = []
+
+    async def configure(conn):
+        created.append(conn)
+        await conn.execute("select 1")
+
+    p = pool.AsyncConnectionPool(dsn, open=False, configure=configure)
+    with pytest.raises(
+        psycopg.ProgrammingError, match="connection left in status INTRANS"
+    ):
+        await p._connect()
+
+    assert len(created) == 1
+    assert created[0].closed
+    assert created[0]._pool is None
+
+
+@skip_sync
+async def test_configure_task_cancelled_closes_connection(dsn):
+    import asyncio
+
+    created = []
+    started = asyncio.Event()
+
+    async def configure(conn):
+        created.append(conn)
+        started.set()
+        await asyncio.Event().wait()
+
+    p = pool.AsyncConnectionPool(dsn, open=False, configure=configure)
+    task = asyncio.create_task(p._connect())
+    await asyncio.wait_for(started.wait(), timeout=5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert len(created) == 1
+    assert created[0].closed
+    assert created[0]._pool is None
+
+
 async def test_reset(dsn):
     resets = 0
 

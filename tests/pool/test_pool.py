@@ -250,6 +250,40 @@ def test_unmanaged_connection_configure_badstate(dsn):
             p.unmanaged_connection()
 
 
+def test_configure_error_closes_connection(dsn):
+    created = []
+
+    def configure(conn):
+        created.append(conn)
+        raise RuntimeError("configure failed")
+
+    p = pool.ConnectionPool(dsn, open=False, configure=configure)
+    with pytest.raises(RuntimeError, match="configure failed"):
+        p._connect()
+
+    assert len(created) == 1
+    assert created[0].closed
+    assert created[0]._pool is None
+
+
+def test_configure_badstate_closes_connection(dsn):
+    created = []
+
+    def configure(conn):
+        created.append(conn)
+        conn.execute("select 1")
+
+    p = pool.ConnectionPool(dsn, open=False, configure=configure)
+    with pytest.raises(
+        psycopg.ProgrammingError, match="connection left in status INTRANS"
+    ):
+        p._connect()
+
+    assert len(created) == 1
+    assert created[0].closed
+    assert created[0]._pool is None
+
+
 def test_reset(dsn):
     resets = 0
 
