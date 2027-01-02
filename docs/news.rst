@@ -75,6 +75,8 @@ Psycopg 3.3.12 (unreleased)
 - Fix dumping numpy integers by `~Copy.write_row()` after
   `~Copy.set_types()`, if numpy is imported after the first use of the
   dumpers (:ticket:`#1618`).
+- Use the ``connect_timeout`` value as specified, including fractions of a
+  second, and don't enforce a 2-second minimum (:ticket:`#1620`).
 
 
 Current release

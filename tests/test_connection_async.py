@@ -123,13 +123,14 @@ async def test_connect_str_subclass(aconn_cls, dsn):
 
 @pytest.mark.slow
 @pytest.mark.timing
-async def test_connect_timeout(aconn_cls, proxy):
+@pytest.mark.parametrize("timeout", [2, 0.5])
+async def test_connect_timeout(aconn_cls, proxy, timeout):
     with proxy.deaf_listen():
         t0 = time.time()
         with pytest.raises(psycopg.OperationalError, match="timeout expired"):
-            await aconn_cls.connect(proxy.client_dsn, connect_timeout=2)
+            await aconn_cls.connect(proxy.client_dsn, connect_timeout=timeout)
         elapsed = time.time() - t0
-    assert elapsed == pytest.approx(2.0, 0.1)
+    assert elapsed == pytest.approx(timeout, abs=0.2)
 
 
 @pytest.mark.skipif(pq.__impl__ == "python", reason="only affects C extension")
@@ -138,7 +139,7 @@ async def test_connect_timeout_large_monotonic(aconn_cls, dsn, monkeypatch):
     # process uptime the float32 ULP reaches 8 s, so a 2-second timeout is
     # silently rounded away, causing ConnectionTimeout to fire immediately.
     # 2^26 = 67_108_864 s ≈ 777 days is the minimum value where this occurs
-    # with psycopg's enforced 2-second minimum connect_timeout.
+    # with a 2-second connect_timeout.
     from psycopg._cmodule import _psycopg
 
     monkeypatch.setattr(_psycopg, "monotonic", lambda: 67108864.5)
