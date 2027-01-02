@@ -6,12 +6,12 @@ Adapters for numeric types.
 
 from __future__ import annotations
 
-import sys
 import struct
 from abc import ABC, abstractmethod
 from math import log
 from typing import TYPE_CHECKING, Any, DefaultDict, cast
 from decimal import Context, Decimal, DefaultContext
+from numbers import Integral
 from collections.abc import Callable
 
 from .. import _oids
@@ -430,29 +430,14 @@ class _MixedNumericDumper(Dumper, ABC):
 
     oid = _oids.NUMERIC_OID
 
-    # If numpy is available, the dumped object might be a numpy integer too
-    int_classes: type | tuple[type, ...] = ()
-
-    def __init__(self, cls: type, context: AdaptContext | None = None):
-        super().__init__(cls, context)
-
-        # Verify if numpy is available. If it is, we might have to dump
-        # its integers too.
-        if not _MixedNumericDumper.int_classes:
-            if "numpy" in sys.modules:
-                import numpy
-
-                _MixedNumericDumper.int_classes = (int, numpy.integer)
-            else:
-                _MixedNumericDumper.int_classes = int
-
     @abstractmethod
     def dump(self, obj: Decimal | int | numpy.integer[Any]) -> Buffer | None: ...
 
 
 class NumericDumper(_MixedNumericDumper):
     def dump(self, obj: Decimal | int | numpy.integer[Any]) -> Buffer | None:
-        if isinstance(obj, self.int_classes):
+        # The numpy integers are registered as Integral. Check int first: it's faster.
+        if isinstance(obj, (int, Integral)):
             return str(obj).encode()
         elif isinstance(obj, Decimal):
             return dump_decimal_to_text(obj)
@@ -470,7 +455,7 @@ class NumericBinaryDumper(_MixedNumericDumper):
             return dump_int_to_numeric_binary(obj)
         elif isinstance(obj, Decimal):
             return dump_decimal_to_numeric_binary(obj)
-        elif isinstance(obj, self.int_classes):
+        elif isinstance(obj, Integral):
             return dump_int_to_numeric_binary(int(obj))
         else:
             raise TypeError(
