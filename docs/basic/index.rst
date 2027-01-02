@@ -18,6 +18,7 @@ the database <usage>` or :ref:`loading data using COPY <copy>`.
 
     install
     usage
+    connect
     params
     tstrings
     adapt
