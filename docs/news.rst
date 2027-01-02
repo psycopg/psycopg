@@ -60,6 +60,9 @@ Psycopg 3.4.0 (unreleased)
   which might lose some of them (:ticket:`#1095`).
 - Add several missing libpq functions (:ticket:`#1500`).
 - Drop support for Python 3.10 (:ticket:`#1546`).
+- Fix `sql.Placeholder` equality: placeholders differing only by format
+  (for example ``%(name)s`` vs ``%(name)b``) no longer compare equal
+  (:ticket:`#1603`).
 
 
 Psycopg 3.3.12 (unreleased)

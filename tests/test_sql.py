@@ -614,6 +614,15 @@ class TestPlaceholder:
         assert sql.Placeholder() == sql.Placeholder()
         assert sql.Placeholder("foo") != sql.Placeholder()
         assert sql.Placeholder("foo") != sql.Literal("foo")
+        # The format changes the rendered placeholder, so it is part of
+        # equality.
+        assert sql.Placeholder("foo", format=PyFormat.TEXT) == sql.Placeholder(
+            "foo", format=PyFormat.TEXT
+        )
+        assert sql.Placeholder("foo", format=PyFormat.TEXT) != sql.Placeholder(
+            "foo", format=PyFormat.BINARY
+        )
+        assert sql.Placeholder() != sql.Placeholder(format=PyFormat.BINARY)
 
     @pytest.mark.parametrize("format", PyFormat)
     def test_as_string(self, conn, format):
