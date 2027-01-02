@@ -39,6 +39,17 @@ Psycopg 3.4.0 (unreleased)
   through PgBouncer 1.26 or newer, if it reports that it doesn't support them
   (:ticket:`#1614`).
 
+.. rubric:: Performance improvements
+
+- List dumping to arrays ported to C, resulting in 3 to 20x speedup
+  (:ticket:`#1539`).
+- Faster dumping of big `!int` values in text format in the C implementation
+  (:ticket:`#1567`).
+- Faster loading of :sql:`timestamptz` values in the C implementation when
+  the connection timezone is UTC (:ticket:`#1579`).
+- Faster dumping of `!date` and `!datetime` in text format in the C
+  implementation (:ticket:`#1580`).
+
 .. rubric:: Other changes
 
 - `Connection.close()` cancels a query running on the connection, for example
@@ -48,14 +59,6 @@ Psycopg 3.4.0 (unreleased)
 - Fix registering adapters and types from several threads at the same time,
   which might lose some of them (:ticket:`#1095`).
 - Add several missing libpq functions (:ticket:`#1500`).
-- List dumping to arrays ported to C, resulting in 3 to 20x speedup
-  (:ticket:`#1539`).
-- Faster dumping of big `!int` values in text format in the C implementation
-  (:ticket:`#1567`).
-- Faster loading of :sql:`timestamptz` values in the C implementation when
-  the connection timezone is UTC (:ticket:`#1579`).
-- Faster dumping of `!date` and `!datetime` in text format in the C
-  implementation (:ticket:`#1580`).
 - Drop support for Python 3.10 (:ticket:`#1546`).
 
 
