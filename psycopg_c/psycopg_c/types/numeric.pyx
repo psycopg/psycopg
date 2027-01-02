@@ -17,8 +17,8 @@ from cpython.bytes cimport PyBytes_AS_STRING
 from cpython.float cimport PyFloat_AsDouble, PyFloat_FromDouble
 from cpython.unicode cimport PyUnicode_AsUTF8AndSize, PyUnicode_DecodeUTF8
 
-import sys
 from decimal import Context, Decimal, DefaultContext
+from numbers import Integral
 
 from psycopg_c._psycopg cimport endian
 
@@ -50,36 +50,6 @@ int pg_lltoa(int64_t value, char *a);
     const int MAXINT8LEN
 
 
-# global to hold types considered as integer python types
-# _IntOrSubclassDumper and _MixedNumericDumper ctors
-# change it to int or (int, numpy.integer) once
-cdef object _int_classes = None
-
-
-cdef int _int_classes_init() except -1:
-    global _int_classes
-
-    cdef bint done
-    with _init_lock:
-        done = _int_classes is not None
-    if done:
-        return 0
-
-    if "numpy" in sys.modules:
-        import numpy
-        classes = (int, numpy.integer)
-    else:
-        classes = int
-
-    # Don't write the global again if another thread got here first: the
-    # threads which have seen it set read it without the lock, and replacing
-    # the tuple would free the one they are using.
-    with _init_lock:
-        if _int_classes is None:
-            _int_classes = classes
-    return 0
-
-
 cdef class _IntDumper(CDumper):
 
     format = PQ_TEXT
@@ -105,9 +75,6 @@ cdef class _IntDumper(CDumper):
 cdef class _IntOrSubclassDumper(_IntDumper):
 
     format = PQ_TEXT
-
-    def __cinit__(self, cls, context: AdaptContext | None = None):
-        _int_classes_init()
 
     cdef Py_ssize_t cdump(self, obj, bytearray rv, Py_ssize_t offset) except -1:
         return dump_int_or_sub_to_text(obj, rv, offset)
@@ -620,9 +587,6 @@ cdef class _MixedNumericDumper(CDumper):
 
     oid = oids.NUMERIC_OID
 
-    def __cinit__(self, cls, context: AdaptContext | None = None):
-        _int_classes_init()
-
 
 @cython.final
 cdef class NumericDumper(_MixedNumericDumper):
@@ -634,7 +598,7 @@ cdef class NumericDumper(_MixedNumericDumper):
             return dump_int_to_text(obj, rv, offset)
         elif isinstance(obj, Decimal):
             return dump_decimal_to_text(obj, rv, offset)
-        elif isinstance(obj, _int_classes):
+        elif isinstance(obj, Integral):
             return dump_int_to_text(obj, rv, offset)
         else:
             raise TypeError(
@@ -652,7 +616,7 @@ cdef class NumericBinaryDumper(_MixedNumericDumper):
             return dump_int_to_numeric_binary(obj, rv, offset)
         elif isinstance(obj, Decimal):
             return dump_decimal_to_numeric_binary(obj, rv, offset)
-        elif isinstance(obj, _int_classes):
+        elif isinstance(obj, Integral):
             return dump_int_to_numeric_binary(int(obj), rv, offset)
         else:
             raise TypeError(
@@ -853,7 +817,8 @@ cdef Py_ssize_t dump_int_or_sub_to_text(
 
     # Ensure an int or a subclass. The 'is' type check is fast.
     # Passing a float must give an error, but passing an Enum should work.
-    if type(obj) is not int and not isinstance(obj, _int_classes):
+    # The numpy integers are registered as Integral.
+    if type(obj) is not int and not isinstance(obj, Integral):
         raise e.DataError(f"integer expected, got {type(obj).__name__!r}")
 
     val = PyLong_AsLongLongAndOverflow(obj, &overflow)
