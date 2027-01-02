@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
-from types import CodeType
+from types import CodeType, MethodType
 from typing import Any, TypeAlias
 from threading import Lock
 from collections.abc import Callable
@@ -153,6 +153,11 @@ def _get_adapter_key(t: type, f: Callable[..., Any]) -> _AdapterKey | None:
     the same if a lambda is defined in a function, so we can use it as a more
     stable hash key.
     """
+    # Bound methods share their code across instances. Caching the method
+    # itself would keep the instance alive after its context is gone.
+    if isinstance(f, MethodType):
+        return None
+
     # If this function has no code or closure, optimistically assume that it's
     # an ok object and stable enough that will not cause a leak. for example it
     # might be a C function (such as `orjson.loads()`).
