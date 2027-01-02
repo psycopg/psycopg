@@ -57,6 +57,8 @@ Psycopg 3.4.0 (unreleased)
 - Faster dumping of `!date` and `!datetime` in text format in the C
   implementation (:ticket:`#1580`).
 - Drop support for Python 3.10 (:ticket:`#1546`).
+- Preserve fatal PostgreSQL errors and their SQLSTATE when the server closes
+  the connection while Psycopg drains pipeline results (:ticket:`#1597`).
 
 
 Psycopg 3.3.12 (unreleased)
