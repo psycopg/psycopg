@@ -55,8 +55,8 @@ pytestmark = pytest.mark.anyio
             [
                 "host=1.1.1.1 hostaddr=1.1.1.1 target_session_attrs=standby",
                 "host=2.2.2.2 hostaddr=2.2.2.2 target_session_attrs=standby",
-                "host=1.1.1.1 hostaddr=1.1.1.1",
-                "host=2.2.2.2 hostaddr=2.2.2.2",
+                "host=1.1.1.1 hostaddr=1.1.1.1 target_session_attrs=any",
+                "host=2.2.2.2 hostaddr=2.2.2.2 target_session_attrs=any",
             ],
             None,
         ),
@@ -72,6 +72,16 @@ pytestmark = pytest.mark.anyio
             "host=foo.com port=5432",
             ["host=foo.com port=5432"],
             {"PGHOSTADDR": "1.2.3.4"},
+        ),
+        (
+            "host=1.1.1.1,2.2.2.2",
+            [
+                "host=1.1.1.1 hostaddr=1.1.1.1 target_session_attrs=standby",
+                "host=2.2.2.2 hostaddr=2.2.2.2 target_session_attrs=standby",
+                "host=1.1.1.1 hostaddr=1.1.1.1 target_session_attrs=any",
+                "host=2.2.2.2 hostaddr=2.2.2.2 target_session_attrs=any",
+            ],
+            {"PGTARGETSESSIONATTRS": "prefer-standby"},
         ),
     ],
 )
@@ -137,8 +147,8 @@ def test_conninfo_attempts_no_resolve(setpgenv, conninfo, want, env, fail_resolv
             [
                 "host=dup.com hostaddr=3.3.3.3 target_session_attrs=standby",
                 "host=dup.com hostaddr=3.3.3.4 target_session_attrs=standby",
-                "host=dup.com hostaddr=3.3.3.3",
-                "host=dup.com hostaddr=3.3.3.4",
+                "host=dup.com hostaddr=3.3.3.3 target_session_attrs=any",
+                "host=dup.com hostaddr=3.3.3.4 target_session_attrs=any",
             ],
             None,
         ),

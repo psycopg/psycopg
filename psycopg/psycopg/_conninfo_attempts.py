@@ -58,11 +58,12 @@ def conninfo_attempts(params: ConnMapping) -> list[ConnDict]:
         shuffle(attempts)
 
     # Order matters: first try all the load-balanced host in standby mode,
-    # then allow primary
+    # then allow primary. Set the value explicitly on all the attempts: the
+    # prefer-standby value might come from the env, and libpq would retry.
     if prefer_standby:
-        attempts = [
-            {**a, "target_session_attrs": "standby"} for a in attempts
-        ] + attempts
+        attempts = [{**a, "target_session_attrs": "standby"} for a in attempts] + [
+            {**a, "target_session_attrs": "any"} for a in attempts
+        ]
 
     return attempts
 
