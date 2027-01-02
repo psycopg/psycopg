@@ -328,15 +328,17 @@ class BaseCursor(Generic[ConnectionType, Row]):
         size: int,
     ) -> PQGen[None]:
         """Generator to send the query for `Cursor.stream()`."""
+        if size < 1:
+            raise ValueError("size must be >= 1")
+        elif size > 1:
+            capabilities.has_stream_chunked(check=True)
+
         yield from self._start_query(query)
         pgq = self._convert_query(query, params)
         self._execute_send(pgq, binary=binary, force_extended=True)
-        if size < 1:
-            raise ValueError("size must be >= 1")
-        elif size == 1:
+        if size == 1:
             self._pgconn.set_single_row_mode()
         else:
-            capabilities.has_stream_chunked(check=True)
             self._pgconn.set_chunked_rows_mode(size)
         self._last_query = query
         yield from send(self._pgconn)

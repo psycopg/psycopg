@@ -791,6 +791,7 @@ async def test_stream_chunked_invalid_size(aconn):
     cur = aconn.cursor()
     with pytest.raises(ValueError, match=r"size must be >= 1"):
         await anext(cur.stream("select 1", size=0))
+    assert aconn.info.transaction_status == pq.TransactionStatus.IDLE
 
 
 @pytest.mark.libpq("< 17")
@@ -798,6 +799,7 @@ async def test_stream_chunked_not_supported(aconn):
     cur = aconn.cursor()
     with pytest.raises(psycopg.NotSupportedError):
         await anext(cur.stream("select generate_series(1, 4)", size=2))
+    assert aconn.info.transaction_status == pq.TransactionStatus.IDLE
 
 
 @pytest.mark.libpq(">= 17")

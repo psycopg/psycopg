@@ -788,6 +788,7 @@ def test_stream_chunked_invalid_size(conn):
     cur = conn.cursor()
     with pytest.raises(ValueError, match="size must be >= 1"):
         next(cur.stream("select 1", size=0))
+    assert conn.info.transaction_status == pq.TransactionStatus.IDLE
 
 
 @pytest.mark.libpq("< 17")
@@ -795,6 +796,7 @@ def test_stream_chunked_not_supported(conn):
     cur = conn.cursor()
     with pytest.raises(psycopg.NotSupportedError):
         next(cur.stream("select generate_series(1, 4)", size=2))
+    assert conn.info.transaction_status == pq.TransactionStatus.IDLE
 
 
 @pytest.mark.libpq(">= 17")

@@ -75,6 +75,8 @@ Psycopg 3.3.12 (unreleased)
 - Fix dumping numpy integers by `~Copy.write_row()` after
   `~Copy.set_types()`, if numpy is imported after the first use of the
   dumpers (:ticket:`#1618`).
+- Check the `!size` argument of `~Cursor.stream()` before sending the query,
+  which could otherwise run even if the size was invalid or unsupported.
 
 
 Current release
