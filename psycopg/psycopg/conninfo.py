@@ -7,6 +7,7 @@ Functions to manipulate conninfo strings
 from __future__ import annotations
 
 import re
+import math
 
 from . import _conninfo_attempts, _conninfo_attempts_async, _conninfo_utils
 from . import errors as e
@@ -120,32 +121,30 @@ def _param_escape(s: str) -> str:
     return s
 
 
-def timeout_from_conninfo(params: ConnDict) -> int:
+def timeout_from_conninfo(params: ConnDict) -> float:
     """
     Return the timeout in seconds from the connection parameters.
     """
-    # Follow the libpq convention:
+    # Follow the libpq convention: 0 or less means no timeout (but we will use
+    # a default to simulate the socket timeout).
     #
-    # - 0 or less means no timeout (but we will use a default to simulate
-    #   the socket timeout)
-    # - at least 2 seconds.
-    #
-    # See connectDBComplete in fe-connect.c
+    # The libpq only accepts integers, but we measure the time ourselves, so
+    # we can honour fractional values too. The libpq before version 17 used
+    # a minimum of 2 seconds, but only to work around its 1-second resolution.
     value: str | int | None = _conninfo_utils.get_param(params, "connect_timeout")
     if value is None:
         value = _DEFAULT_CONNECT_TIMEOUT
     try:
-        timeout = int(float(value))
+        timeout = float(value)
     except Exception:
         raise e.ProgrammingError(f"bad value for connect_timeout: {value!r}") from None
+    if not math.isfinite(timeout):
+        raise e.ProgrammingError(f"bad value for connect_timeout: {value!r}")
 
     if timeout <= 0:
         # The sync connect function will stop on the default socket timeout
         # Because in async connection mode we need to enforce the timeout
         # ourselves, we need a finite value.
         timeout = _DEFAULT_CONNECT_TIMEOUT
-    elif timeout < 2:
-        # Enforce a 2s min
-        timeout = 2
 
     return timeout

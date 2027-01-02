@@ -92,7 +92,7 @@ conninfo_params_timeout = [
     (
         "",
         {"dbname": "mydb", "connect_timeout": 1},
-        ({"dbname": "mydb", "connect_timeout": 1}, 2),
+        ({"dbname": "mydb", "connect_timeout": 1}, 1),
     ),
     (
         "dbname=postgres",
